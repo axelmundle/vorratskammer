@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f2b632">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Vorrat">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<title>Vorratskammer</title>
+<script src="firebase-config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ruhig, praktisch, Küche – schnell bedienbar mit einer Hand am Handy
+   IDEA: das Etikett am Vorratsglas – jeder Artikel ist ein Glas mit Füllstand
+   PICTURE: die Vorratsliste selbst, Gewürze als Regal voller kleiner Gläser
+   COLOUR and TYPE: Weiß, Safran-Band, Paprika-Rot für knapp/abgelaufen, Lorbeergrün für ok; Fraunces + Atkinson Hyperlegible
+   LAYOUT: Kopfband mit Kennzahlen, Tabs, eine Spalte Liste bis 900px */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15120e);--ink:light-dark(#1d1a16,#f3ede4);--mut:light-dark(#6b6358,#a89f92);--line:light-dark(#ebe4d8,#2f2a23);--soft:light-dark(#faf6ee,#1d1914);--saf:light-dark(#f2b632,#d39a1c);--pap:light-dark(#b3261e,#ff806f);--bay:light-dark(#4d6b3c,#9cc387);--warn:light-dark(#a35a00,#f0b35a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Fraunces,Georgia,serif;font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--saf);outline-offset:2px}
+.wrap{max-width:900px;margin:0 auto;padding:0 max(4vw,14px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--saf);color:#1d1a16;padding:calc(22px + env(safe-area-inset-top)) 0 0}
+body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.top h1{font-size:clamp(30px,6vw,44px)}
+.sub{margin:4px 0 14px;font-size:14px;color:#4a3d22}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.stat{background:#fff8e6;border-radius:12px;padding:8px 12px;border:0;text-align:left;min-height:44px}
+.stat b{font-size:22px;display:block;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat span{font-size:13px;color:#5c4d2c}
+.stat.bad b{color:#a3211a}
+.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.tabs button{flex:none;border:0;background:transparent;padding:12px 16px;border-radius:12px 12px 0 0;font-weight:700;color:#3b311c;min-height:44px}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+.tabs .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:#a3211a;color:#fff;font-size:12px;line-height:20px;text-align:center}
+.tabs button[aria-selected=true] .n{background:var(--pap);color:var(--bg)}
+.sync{font-size:13px;color:#4a3d22}
+</style>
+<header class="top">
+  <div class="wrap">
+    <h1>Vorratskammer</h1>
+    <p class="sub">Lebensmittel und Gewürze im Blick · <span class="sync" id="sync">verbinde …</span></p>
+    <div class="stats" id="stats"></div>
+    <nav class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-v="vorrat" aria-selected="true">Vorrat</button>
+      <button role="tab" data-v="kuehl" aria-selected="false">Kühlschrank</button>
+      <button role="tab" data-v="gewuerze" aria-selected="false">Gewürze</button>
+      <button role="tab" data-v="einkauf" aria-selected="false">Einkaufsliste<span class="n" id="nShop" hidden></span></button>
+      <button role="tab" data-v="ablauf" aria-selected="false">Haltbarkeit<span class="n" id="nExp" hidden></span></button>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding:18px 0 110px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.search{flex:1 1 220px;height:46px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:var(--soft);font-size:16px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px;scrollbar-width:thin}
+.chip{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:20px;padding:0 14px;height:38px;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grp{margin:18px 0 6px;font-size:13px;font-weight:700;color:var(--mut);display:flex;justify-content:space-between}
+ul.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.it{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+.nm{flex:1;display:flex;align-items:center;gap:12px;border:0;background:none;text-align:left;padding:6px 0;min-height:52px}
+.nm b{display:block;font-size:16.5px;line-height:1.25}
+.nm small{display:block;font-size:13px;color:var(--mut)}
+.it.low small .tag,.it.exp small .tag{color:var(--pap);font-weight:700}
+.it.soon small .tag{color:var(--warn);font-weight:700}
+.jar{flex:none;width:30px;height:38px}
+.ctl{display:flex;align-items:center;gap:2px;flex:none}
+.ctl button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--soft);font-size:22px;line-height:1}
+.ctl .v{min-width:74px;text-align:center;font-size:14px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.it.low .ctl .v{color:var(--pap)}
+@media(max-width:480px){.ctl .v{min-width:58px;font-size:13px}.ctl button{width:40px;height:40px}}
+.empty{padding:36px 18px;text-align:center;color:var(--mut);background:var(--soft);border-radius:16px}
+.empty h2{color:var(--ink);font-size:24px;margin-bottom:8px}
+.btn{border:0;border-radius:12px;padding:0 18px;min-height:46px;font-weight:700;background:var(--ink);color:var(--bg)}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.red{background:var(--pap);color:var(--bg)}
+.fabs{position:fixed;right:max(4vw,16px);bottom:max(20px,env(safe-area-inset-bottom));display:flex;gap:10px}
+.fab.alt{background:var(--ink);color:var(--bg)}
+.fab{height:58px;padding:0 22px;border-radius:29px;border:0;background:var(--pap);color:#fff;font-weight:700;font-size:17px;box-shadow:0 6px 18px rgb(0 0 0/.25)}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.sp{border:1px solid var(--line);border-radius:14px;padding:10px 6px 8px;background:var(--soft);display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.sp .jar{width:46px;height:58px}
+.sp .nmb{border:0;background:none;padding:0;font-weight:700;font-size:14px;line-height:1.2;min-height:34px}
+.sp .lv{font-size:12px;color:var(--mut)}
+.sp.low .lv{color:var(--pap);font-weight:700}
+.sp .row{display:flex;gap:4px}
+.sp .row button{width:40px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:18px}
+.shop li{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:8px 0;min-height:56px}
+.shop label{flex:1;display:flex;gap:12px;align-items:center}
+.shop input[type=checkbox]{width:24px;height:24px;accent-color:var(--bay)}
+.shop .done span{text-decoration:line-through;color:var(--mut)}
+.shop small{color:var(--mut);font-size:13px;display:block}
+.mini{border:1px solid var(--line);background:var(--bg);border-radius:10px;min-height:40px;padding:0 12px;font-size:14px;font-weight:700}
+.addrow{display:flex;gap:8px;margin:10px 0 4px}
+.addrow input{flex:1;height:46px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:var(--soft);font-size:16px}
+details.more{margin-top:40px;border-top:1px solid var(--line);padding-top:12px;color:var(--mut);font-size:14px}
+details.more textarea{width:100%;height:120px;margin:8px 0;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:8px;font-size:13px}
+</style>
+<style>
+.rack{background:light-dark(#ece6d8,#29241d);border:12px solid light-dark(#f7f2e7,#38312a);border-radius:16px;padding:10px 10px 6px;box-shadow:inset 0 10px 22px rgb(0 0 0/.13),0 2px 0 light-dark(#ddd3c0,#1a1612)}
+.rl{font-size:12px;color:var(--mut);font-weight:700;margin:4px 4px 0;display:flex;justify-content:space-between}
+.rail{display:grid;grid-template-columns:repeat(var(--n,12),minmax(46px,1fr));gap:4px;padding:8px 6px 10px;margin-bottom:8px;overflow-x:auto;scrollbar-width:thin}
+.j.ph{pointer-events:none;cursor:default}.j.ph .cap{opacity:.5}
+.j.extra .gl{outline:2px dashed var(--saf);outline-offset:3px;border-radius:6px}.j.extra .cap::after{content:' · extra';color:var(--warn);font-weight:700}
+.j{position:relative;width:100%;max-width:80px;justify-self:center;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:2px;transition:opacity .2s}
+.gl{position:relative;display:block;width:100%}
+.j svg{width:100%;height:auto;display:block;filter:drop-shadow(0 3px 3px rgb(0 0 0/.2));transition:transform .15s}
+.rail .gl::after,.rail .gl::before{content:"";position:absolute;left:-4px;right:-4px;height:5px;border-radius:3px;background:linear-gradient(#eef0f2,#8d949b);box-shadow:0 2px 2px rgb(0 0 0/.25);pointer-events:none}
+.rail .gl::after{top:66%}.rail .gl::before{bottom:-1px}
+.j .cap{font-size:11.5px;color:var(--mut);white-space:nowrap;margin-top:6px}
+.j.low .cap{color:var(--pap);font-weight:700}
+.j.dim{opacity:.18}
+.j:hover svg,.j:focus-visible svg{transform:translateY(-3px)}
+.fach{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:12px 8px;align-items:end;border-top:7px solid light-dark(#f7f2e7,#38312a);padding:12px 2px 4px;min-height:60px}
+.fach .j{max-width:70px}
+.racknote{font-size:14px;color:var(--mut);margin:10px 2px 0}
+@media(max-width:480px){.fach{grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:16px 3px}.rail{gap:3px}}
+#jdlg .in{padding:20px;display:grid;gap:14px}
+#jdlg h2{font-size:26px}
+.lvs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.lvs button{min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:13px;font-weight:700;padding:2px}
+.lvs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.mv{display:flex;gap:8px;flex-wrap:wrap}
+.mv button{flex:1}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="wood" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ecd3a4"/><stop offset=".5" stop-color="#d8b47a"/><stop offset="1" stop-color="#b98f55"/></linearGradient>
+<linearGradient id="glass" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".5" stop-color="#e9eef0" stop-opacity=".25"/><stop offset="1" stop-color="#cfd6da" stop-opacity=".5"/></linearGradient>
+<pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".6" fill="#000" opacity=".22"/><circle cx="3" cy="3" r=".5" fill="#fff" opacity=".2"/></pattern>
+</defs></svg>
+<style>
+.seg2{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;flex:none}
+.seg2 button{border:0;background:var(--bg);min-height:44px;padding:0 14px;font-weight:700;font-size:14px}
+.seg2 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.cabt{font-size:12px;font-weight:700;color:#6b5636;margin:0 4px 2px}
+.cabt.light{color:#5d6b74}
+.cab{background:light-dark(#efe7d6,#2b251d);border:12px solid light-dark(#f7f2e7,#38312a);border-radius:16px;padding:8px 8px 0;box-shadow:inset 0 10px 22px rgb(0 0 0/.13);margin-bottom:22px}
+.sh{display:flex;align-items:flex-end;gap:12px;padding:16px 6px 0;min-height:76px;overflow-x:auto;scrollbar-width:thin;background:linear-gradient(to top,#b98d58 0 30px,#9c7444 30px 33px,transparent 33px);margin:0 -8px;padding-inline:14px}
+.sh+.sh{margin-top:2px}
+.shl{margin:14px -8px 0;padding:0 14px}.shl span{display:inline-block;background:#fffaf0;color:#5a4426;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:0 0 6px 6px;box-shadow:0 1px 2px rgb(0 0 0/.15)}
+.shl+.sh{padding-top:8px}
+.ob.wr .gl::before{content:"!";position:absolute;z-index:1;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:var(--warn);color:#fff;font-size:12px;font-weight:700;line-height:18px;text-align:center}
+.ob .gl{position:relative}
+.warnb{border:1.5px solid var(--warn);background:light-dark(#fff6e8,#2c2213);border-radius:14px;padding:10px 14px;margin-bottom:14px}
+.warnb summary{font-weight:700;cursor:pointer;min-height:32px;line-height:32px}
+.warnb ul{list-style:none;margin:6px 0 0;padding:0}
+.warnb li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.warnb li span{flex:1 1 200px;font-size:14px}
+.warnb small{display:block;color:var(--mut)}
+.adv{margin:0;font-size:14px;background:var(--soft);border-radius:10px;padding:8px 12px}
+.adv.bad{background:light-dark(#fff1dc,#33260f);border:1px solid var(--warn)}
+.adv button{margin-top:8px;margin-right:6px}
+.ob{flex:none;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;--k:1;transition:opacity .2s}
+.ob .gl{display:block;width:calc(var(--w)*1px*var(--k))}
+.ob svg{width:100%;height:auto;display:block;filter:drop-shadow(0 2px 2px rgb(0 0 0/.22));transition:transform .15s}
+.ob:hover svg,.ob:focus-visible svg{transform:translateY(-3px)}
+.ob svg.gone{opacity:.28;filter:grayscale(1)}
+.ob .cap{height:32px;padding-top:4px;line-height:13px;width:calc(var(--w)*1px*var(--k));min-width:64px;font-size:10.5px;font-weight:700;color:#3b2a14;overflow:hidden;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;hyphens:auto}
+.ob.low .cap{color:#9e1b14}
+.ob.dim{opacity:.15}
+.nix{align-self:center;color:#8d7a5c;font-size:13px;padding:10px 4px 32px}
+.fridge{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.5fr);gap:10px;background:light-dark(#dfe4e8,#30363b);border-radius:18px;padding:10px;margin-bottom:10px;box-shadow:0 2px 0 light-dark(#c4cbd1,#1b1f22)}
+.fbody,.fdoor{background:linear-gradient(light-dark(#f6fbff,#1f2a33),light-dark(#e8f1f7,#1a232b));border-radius:12px;padding:8px 8px 6px;box-shadow:inset 0 0 16px light-dark(#cfe0ec,#0c1216);min-width:0}
+.fdoor{border:3px solid light-dark(#cfd6dc,#3c444a)}
+.fs{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;padding:10px 6px 0;min-height:72px;background:linear-gradient(to top,light-dark(#bfe0f2,#3f6a82) 0 3px,light-dark(#e6f3fa,#2a3d49) 3px 33px,transparent 33px)}
+.fs .cap,.cin .cap,.dr .cap,.fzd .cap{color:light-dark(#36495a,#c9dbe6)}
+.fs .ob,.dr .ob,.cin .ob,.fzd .ob{--k:.82}
+.crisp{margin-top:8px;border-radius:8px;border:2px solid light-dark(#b9cfdc,#4a6170);background:light-dark(rgb(205 228 240/.55),rgb(60 90 108/.35));padding:4px 6px 0}
+.cl{font-size:11px;font-weight:700;color:light-dark(#5d7688,#9fb8c6)}
+.cin{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;min-height:60px}
+.dr{position:relative;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:center;gap:4px 8px;min-height:58px;padding:8px 2px 0;margin-bottom:6px}
+.dr::after{content:"";position:absolute;left:0;right:0;bottom:32px;height:14px;background:light-dark(rgb(200 225 238/.6),rgb(70 100 118/.55));border:1.5px solid light-dark(#a9c6d6,#56778a);border-radius:3px;pointer-events:none}
+.frz{background:light-dark(#dfe4e8,#30363b);border-radius:14px;padding:8px 10px;margin-bottom:22px}
+.fzd{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;min-height:60px;background:linear-gradient(light-dark(#eef6fb,#22303a),light-dark(#d9e9f3,#1c2830));border-radius:8px;padding:6px 6px 0;border-top:5px solid light-dark(#c4cdd3,#454e55)}
+@media(max-width:600px){.ob{--k:.8}.fs .ob,.dr .ob,.cin .ob,.fzd .ob{--k:.62}.fridge{grid-template-columns:minmax(0,1fr) minmax(0,.62fr);padding:7px;gap:7px}.ob .cap{font-size:10px;min-width:50px}}
+.ob,.j{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;cursor:grab}
+.dragging{opacity:.25}
+.ghost{position:fixed;left:0;top:0;z-index:50;pointer-events:none;width:64px;filter:drop-shadow(0 8px 10px rgb(0 0 0/.35))}
+.ghost svg{width:100%;height:auto;display:block}
+.dz{outline:2.5px dashed var(--saf);outline-offset:-2px;border-radius:6px}
+.ins-l{box-shadow:-4px 0 0 var(--pap)}.ins-r{box-shadow:4px 0 0 var(--pap)}
+.emp{display:none!important}
+body.dragmode .shl.emp{display:block!important}body.dragmode .sh.emp{display:flex!important}
+body.dragmode{cursor:grabbing}
+#jAmtBox .ctl{justify-content:center}#jAmtBox .ctl button{width:52px;height:52px}#jAmtBox .v{min-width:120px;font-size:18px}
+</style>
+<main class="wrap" id="main" aria-live="polite"></main>
+<dialog id="jdlg"><div class="in">
+  <h2 id="jT"></h2><p id="jN" style="margin:-8px 0 0;color:var(--mut);font-size:14px"></p><div class="adv" id="jAdv"></div>
+  <div class="f" id="jLvBox">Füllstand<div class="lvs" id="jLv"></div></div>
+  <div class="f" id="jAmtBox">Menge<div class="ctl"><button data-d="-1" aria-label="weniger">−</button><span class="v" id="jAmt"></span><button data-d="1" aria-label="mehr">+</button></div></div>
+  <div class="f" id="jMvBox">Platz<select id="jPlace" style="height:46px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--soft);font-size:16px;font-weight:400"></select><div class="mv" id="jArr"><button class="btn ghost" data-mv="-1">← nach links</button><button class="btn ghost" data-mv="1">nach rechts →</button></div></div>
+  <div class="acts"><button class="btn ghost" id="jEdit">Bearbeiten</button><span class="sp1"></span><button class="btn" id="jClose">Fertig</button></div>
+</div></dialog>
+<div class="fabs"><button class="fab alt" id="fabBon" hidden>Kassenbon</button><button class="fab" id="fab">+ Artikel</button></div>
+
+<style>
+dialog{border:0;border-radius:18px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgb(0 0 0/.35)}
+dialog::backdrop{background:rgb(20 15 8/.5)}
+form.ed{padding:20px;display:grid;gap:12px}
+form.ed h2{font-size:26px}
+.f{display:grid;gap:4px;font-size:14px;font-weight:700}
+.f input,.f select,.f textarea{height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--soft);font-size:16px;font-weight:400;width:100%}
+.f textarea{height:70px;padding:10px 12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.seg{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg label{flex:1;text-align:center;padding:11px 6px;font-weight:700;font-size:14px;cursor:pointer}
+.seg input{position:absolute;opacity:0}
+.seg label:has(input:checked){background:var(--ink);color:var(--bg)}
+.seg label:has(input:focus-visible){outline:3px solid var(--saf);outline-offset:-3px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:4px}
+.acts .sp1{flex:1}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;font-size:15px;max-width:92vw;box-shadow:0 6px 18px rgb(0 0 0/.3)}
+.toast button{background:transparent;border:1px solid currentColor;color:inherit;border-radius:8px;min-height:38px;padding:0 12px;font-weight:700}
+</style>
+<dialog id="dlg">
+  <form class="ed" id="ed" method="dialog">
+    <h2 id="edT">Neuer Artikel</h2>
+    <label class="f">Name<input id="fName" required list="names" autocomplete="off" placeholder="z. B. Paprika edelsüß"></label>
+    <datalist id="names"></datalist>
+    <div class="two">
+      <label class="f">Kategorie<select id="fCat"></select></label>
+      <label class="f">Lagerort<select id="fLoc"></select></label>
+    </div>
+    <div class="f">Erfassen als
+      <div class="seg"><label><input type="radio" name="mode" value="menge" checked> Menge</label><label><input type="radio" name="mode" value="fuell"> Füllstand</label></div>
+    </div>
+    <div class="two" id="boxMenge">
+      <label class="f">Menge<input id="fAmt" type="number" inputmode="decimal" min="0" step="any" value="1"></label>
+      <label class="f">Einheit<select id="fUnit"></select></label>
+    </div>
+    <div class="two" id="boxFuell" hidden>
+      <label class="f">Füllstand<select id="fLevel"></select></label>
+      <label class="f">Nachkaufen ab<select id="fMinLv"></select></label>
+    </div>
+    <div class="two">
+      <label class="f" id="boxMin">Nachkaufen ab (Menge)<input id="fMin" type="number" inputmode="decimal" min="0" step="any" placeholder="0 = nur wenn leer"></label>
+      <label class="f">Mindestens haltbar bis<input id="fMhd" type="date"></label>
+    </div>
+    <label class="f" id="boxRack"><span id="rackL">Platz</span><select id="fRack"></select></label>
+    <p class="adv" id="fAdv" hidden></p>
+    <label class="f">Notiz<textarea id="fNote" placeholder="z. B. Marke, wo gekauft"></textarea></label>
+    <div class="acts">
+      <button type="button" class="btn red" id="edDel" hidden>Löschen</button>
+      <span class="sp1"></span>
+      <button type="button" class="btn ghost" id="edCancel">Abbrechen</button>
+      <button type="submit" class="btn" id="edSave">Speichern</button>
+    </div>
+  </form>
+</dialog>
+<style>
+#bdlg .in{padding:20px;display:grid;gap:14px}
+#bdlg h2{font-size:26px}
+#bdlg [hidden],[hidden]{display:none!important}
+.drop{display:grid;place-items:center;text-align:center;border:2px dashed var(--line);border-radius:14px;padding:22px 12px;background:var(--soft);cursor:pointer;font-weight:700;min-height:110px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.drop:focus-within{outline:3px solid var(--saf)}
+.drop small{display:block;font-weight:400;color:var(--mut);margin-top:4px}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+.thumbs img{height:64px;border-radius:6px;border:1px solid var(--line)}
+.prog{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
+.prog::after{content:"";display:block;height:100%;width:35%;background:var(--saf);animation:pg 1.2s ease-in-out infinite}
+@keyframes pg{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
+.rv{list-style:none;margin:0;padding:0;max-height:56vh;overflow:auto;border-top:1px solid var(--line)}
+.rv li{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.rv li.off .rb{opacity:.4}
+.rv input[type=checkbox]{width:24px;height:24px;margin-top:10px;accent-color:var(--bay);flex:none}
+.rb{flex:1;display:grid;gap:6px}
+.rb input,.rb select{height:40px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:var(--soft);font-size:16px;width:100%}
+.rb .rn{font-weight:700}
+.rr{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.4fr);gap:6px}
+.rb small{font-size:12.5px;color:var(--mut)}
+.rb small b{color:var(--bay)}
+@media(max-width:480px){.rr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+</style>
+<dialog id="bdlg"><div class="in">
+  <h2>Kassenbon einlesen</h2>
+  <div id="b1" style="display:grid;gap:14px">
+    <label class="drop"><input type="file" id="bFile" accept="image/*" multiple><span id="bLbl">Screenshot oder Foto wählen<small>Ein langer Bon darf auch aus mehreren Bildern bestehen.</small></span></label>
+    <div class="thumbs" id="bThumbs"></div>
+    <label class="f">Einkaufsdatum, falls es nicht auf dem Bon steht<input type="date" id="bDate"></label>
+    <div class="acts"><button type="button" class="btn ghost" data-bx>Abbrechen</button><button type="button" class="btn" id="bGo" disabled>Einlesen</button></div>
+  </div>
+  <div id="b2" hidden style="display:grid;gap:12px">
+    <p id="bStat" style="margin:0">Claude liest den Bon …</p><div class="prog"></div>
+    <div class="acts"><button type="button" class="btn ghost" data-bx>Abbrechen</button></div>
+  </div>
+  <div id="b3" hidden style="display:grid;gap:12px">
+    <p id="bInfo" style="margin:0;font-size:14px;color:var(--mut)"></p>
+    <ul class="rv" id="bList"></ul>
+    <div class="acts"><button type="button" class="btn ghost" data-bx>Verwerfen</button><span class="sp1"></span><button type="button" class="btn" id="bAdd">Übernehmen</button></div>
+  </div>
+</div></dialog>
+<dialog id="login"><form class="ed" id="lf">
+  <h2>Anmelden</h2>
+  <p style="margin:0;color:var(--mut);font-size:14px">Mit deinem Konto ist dein Vorrat auf allen Geräten gleich und auch offline verfügbar.</p>
+  <label class="f">E-Mail<input id="lMail" type="email" autocomplete="username" required></label>
+  <label class="f">Passwort<input id="lPw" type="password" autocomplete="current-password" minlength="6" required></label>
+  <p id="lErr" style="margin:0;color:var(--pap);font-size:14px" hidden></p>
+  <div class="acts"><button type="button" class="btn ghost" id="lNew">Konto erstellen</button><span class="sp1"></span><button class="btn" id="lGo">Anmelden</button></div>
+</form></dialog>
+<div class="toast" id="toast" hidden><span id="toastT"></span><button id="toastU">Rückgängig</button></div>
+
+<script>
+{
+const CATS=['Gewürze','Kräuter','Obst & Gemüse','Milchprodukte & Eier','Fleisch & Fisch','Brot & Backwaren','Backzutaten','Nudeln, Reis & Getreide','Konserven & Gläser','Öle, Essig & Saucen','Süßes & Snacks','Getränke','Tiefkühl','Sonstiges'];
+const LOCS=['Vorratsschrank','Gewürzregal','Kühlschrank','Tiefkühler','Keller','Sonstiges'];
+const UNITS=['Stück','g','kg','ml','l','Pck.','Dose','Glas','Flasche','Beutel','Bund'];
+const LV=['leer','fast leer','halb','fast voll','voll'];
+const STEP={g:50,ml:100,kg:.5,l:.5};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const fmt=n=>(Math.round((+n||0)*100)/100).toLocaleString('de-DE');
+const pd=s=>{if(!s)return null;const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const today=()=>{const t=new Date();return new Date(t.getFullYear(),t.getMonth(),t.getDate())};
+const days=s=>{const d=pd(s);return d?Math.round((d-today())/864e5):null};
+const dd=s=>{const d=pd(s);return d?d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'}):''};
+
+let items=[],shop=[],view='vorrat',loc='Alle',q='',onlyLow=false,editId=null;
+const pending=new Map();
+let store=null;
+
+/* ---------- Speicher: Claude-Datenbank (geräteübergreifend) oder lokal ---------- */
+function localStore(reason){
+  const K='vorratskammer.v1';
+  const load=()=>{try{return JSON.parse(localStorage.getItem(K))||{items:[],shop:[]}}catch(e){return{items:[],shop:[]}}};
+  const persist=()=>{try{localStorage.setItem(K,JSON.stringify({items,shop,places}))}catch(e){}};
+  const d=load();items=d.items;shop=d.shop;places=d.places||[];
+  $('#sync').textContent=reason;
+  return{
+    put(it){const i=items.findIndex(x=>x.id===it.id);i<0?items.push(it):items[i]=it;persist();render()},
+    del(id){items=items.filter(x=>x.id!==id);persist();render()},
+    putS(s){const i=shop.findIndex(x=>x.id===s.id);i<0?shop.push(s):shop[i]=s;persist();render()},
+    delS(id){shop=shop.filter(x=>x.id!==id);persist();render()},
+    putP(p){const i=places.findIndex(x=>x.id===p.id);i<0?places.push(p):places[i]=p;persist()}
+  };
+}
+function strip(o){const c={...o};delete c.id;return c}
+/* ---------- Firebase (eigenes Projekt, Konfiguration in firebase-config.js) ---------- */
+const clean=o=>JSON.parse(JSON.stringify(strip(o)));
+let fb=null;
+async function connect(){
+  const cfg=window.FIREBASE_CONFIG;
+  if(!cfg||!cfg.apiKey){store=localStore('nur auf diesem Gerät gespeichert');render();return}
+  $('#sync').textContent='verbinde …';
+  try{
+    const B='https://www.gstatic.com/firebasejs/10.12.2/';
+    const [A,AU,F]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]);
+    const app=A.initializeApp(cfg),auth=AU.getAuth(app);
+    let db;try{db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch(e){db=F.getFirestore(app)}
+    fb={auth,AU};
+    let unsub=[];
+    AU.onAuthStateChanged(auth,u=>{
+      unsub.forEach(f=>f());unsub=[];
+      if(!u){items=[];shop=[];places=[];store=null;$('#main').innerHTML='';$('#sync').textContent='nicht angemeldet';if(!$('#login').open)$('#login').showModal();return}
+      if($('#login').open)$('#login').close();
+      const col=n=>F.collection(db,'users',u.uid,n),ic=col('items'),sc=col('shop'),pc=col('places');
+      const timer=setTimeout(()=>{$('#sync').textContent='offline – Änderungen werden nachgereicht'},8000);
+      store={
+        put(it){const i=items.findIndex(x=>x.id===it.id);i<0?items.push(it):items[i]=it;render();pending.set(it.id,it);
+          clearTimeout(timers[it.id]);timers[it.id]=setTimeout(()=>{const v=pending.get(it.id);pending.delete(it.id);F.setDoc(F.doc(ic,it.id),clean(v)).catch(()=>toast('Speichern fehlgeschlagen'))},500)},
+        del(id){pending.delete(id);clearTimeout(timers[id]);items=items.filter(x=>x.id!==id);render();F.deleteDoc(F.doc(ic,id)).catch(()=>toast('Löschen fehlgeschlagen'))},
+        putS(x){const i=shop.findIndex(y=>y.id===x.id);i<0?shop.push(x):shop[i]=x;render();F.setDoc(F.doc(sc,x.id),clean(x)).catch(()=>toast('Speichern fehlgeschlagen'))},
+        delS(id){shop=shop.filter(x=>x.id!==id);render();F.deleteDoc(F.doc(sc,id)).catch(()=>{})},
+        putP(p){const i=places.findIndex(x=>x.id===p.id);i<0?places.push(p):places[i]=p;F.setDoc(F.doc(pc,p.id),clean(p)).catch(()=>{})}
+      };
+      const opt={includeMetadataChanges:true};
+      unsub.push(F.onSnapshot(ic,opt,q=>{clearTimeout(timer);items=q.docs.map(d=>({...d.data(),id:d.id}));for(const[k,v]of pending){const i=items.findIndex(x=>x.id===k);if(i>=0)items[i]=v}
+        $('#sync').textContent=q.metadata.fromCache?'offline – wird synchronisiert':q.metadata.hasPendingWrites?'speichert …':'synchronisiert';render()},e=>{clearTimeout(timer);$('#sync').textContent='Fehler beim Laden: '+(e.code||'')}));
+      unsub.push(F.onSnapshot(sc,q=>{shop=q.docs.map(d=>({...d.data(),id:d.id}));render()},()=>{}));
+      unsub.push(F.onSnapshot(pc,q=>{places=q.docs.map(d=>({...d.data(),id:d.id}));render()},()=>{}));
+      render();
+    });
+    const fail=e=>{const m={'auth/invalid-credential':'E-Mail oder Passwort stimmt nicht.','auth/wrong-password':'Passwort stimmt nicht.','auth/user-not-found':'Kein Konto mit dieser E-Mail.','auth/email-already-in-use':'Für diese E-Mail gibt es schon ein Konto – bitte anmelden.','auth/weak-password':'Das Passwort braucht mindestens 6 Zeichen.','auth/network-request-failed':'Keine Internetverbindung.'};$('#lErr').textContent=m[e.code]||('Fehler: '+(e.code||e.message));$('#lErr').hidden=false};
+    $('#lf').addEventListener('submit',e=>{e.preventDefault();$('#lErr').hidden=true;AU.signInWithEmailAndPassword(auth,$('#lMail').value.trim(),$('#lPw').value).catch(fail)});
+    $('#lNew').onclick=()=>{if(!$('#lf').reportValidity())return;$('#lErr').hidden=true;AU.createUserWithEmailAndPassword(auth,$('#lMail').value.trim(),$('#lPw').value).catch(fail)};
+    $('#login').addEventListener('cancel',e=>e.preventDefault());
+  }catch(e){store=localStore('Firebase nicht erreichbar – nur auf diesem Gerät');render()}
+}
+const timers={};
+
+/* ---------- Logik ---------- */
+const isF=it=>it.mode==='fuell';
+function low(it){if(isF(it))return(it.level??4)<=(it.minLv??1);const a=+it.amt||0;return a<=0||(+it.min>0&&a<=+it.min)}
+function expState(it){const d=days(it.mhd);if(d===null)return null;if(d<0)return'exp';if(d<=7)return'soon';return null}
+function ratio(it){if(isF(it))return(it.level??4)/4;const a=+it.amt||0;if(a<=0)return 0;const m=+it.min||0;return m>0?Math.min(1,a/(m*3)):1}
+function jar(it,big){
+  const r=ratio(it),h=Math.round(26*r),col=low(it)?'var(--pap)':it.cat==='Gewürze'||it.cat==='Kräuter'?'#c8742a':'var(--bay)';
+  return`<svg class="jar" viewBox="0 0 30 38" aria-hidden="true"><rect x="7" y="1.5" width="16" height="6" rx="1.5" fill="var(--mut)"/><rect x="3" y="7" width="24" height="29.5" rx="5" fill="var(--soft)" stroke="var(--mut)" stroke-width="1.5"/><clipPath id="c${esc(it.id)}"><rect x="4" y="8" width="22" height="27.5" rx="4"/></clipPath><rect clip-path="url(#c${esc(it.id)})" x="4" y="${35.5-h}" width="22" height="${h}" fill="${col}"/><rect x="8" y="17" width="14" height="9" rx="1" fill="var(--bg)" opacity=".85"/></svg>`;
+}
+function val(it){return isF(it)?LV[it.level??4]:`${fmt(it.amt)} ${it.unit||''}`}
+function meta(it){
+  const p=[it.loc];const e=expState(it),d=days(it.mhd);
+  let tag='';
+  if(low(it))tag=isF(it)?'nachkaufen':(+it.amt||0)<=0?'leer':'knapp';
+  if(e==='exp')tag=(tag?tag+' · ':'')+'abgelaufen';else if(e==='soon')tag=(tag?tag+' · ':'')+(d===0?'läuft heute ab':`noch ${d} Tag${d===1?'':'e'}`);
+  else if(it.mhd)p.push('MHD '+dd(it.mhd));
+  return esc(p.filter(Boolean).join(' · '))+(tag?` · <span class="tag">${esc(tag)}</span>`:'');
+}
+function cls(it){return[low(it)?'low':'',expState(it)||''].join(' ')}
+function row(it){
+  return`<li class="it ${cls(it)}" data-id="${esc(it.id)}"><button class="nm" data-act="edit">${jar(it)}<span><b>${esc(it.name)}</b><small>${meta(it)}</small></span></button><div class="ctl"><button data-act="dec" aria-label="${esc(it.name)} weniger">−</button><span class="v">${esc(val(it))}</span><button data-act="inc" aria-label="${esc(it.name)} mehr">+</button></div></li>`;
+}
+function bump(id,dir){
+  const it=items.find(x=>x.id===id);if(!it)return;const n={...it,upd:Date.now()};
+  if(isF(n))n.level=Math.max(0,Math.min(4,(n.level??4)+dir));
+  else{const st=STEP[n.unit]||1;n.amt=Math.max(0,Math.round(((+n.amt||0)+dir*st)*100)/100)}
+  store.put(n);
+}
+const match=it=>!q||(it.name+' '+(it.note||'')+' '+it.cat).toLowerCase().includes(q.toLowerCase());
+const byName=(a,b)=>a.name.localeCompare(b.name,'de');
+
+/* ---------- Ansichten ---------- */
+function stats(){
+  const nLow=items.filter(low).length,nExp=items.filter(i=>expState(i)).length,nSp=items.filter(i=>i.cat==='Gewürze'||i.cat==='Kräuter').length;
+  $('#stats').innerHTML=`<div class="stat"><b>${items.length}</b><span>Artikel</span></div><div class="stat"><b>${nSp}</b><span>Gewürze</span></div><button class="stat ${nLow?'bad':''}" data-go="einkauf"><b>${nLow}</b><span>knapp oder leer</span></button><button class="stat ${nExp?'bad':''}" data-go="ablauf"><b>${nExp}</b><span>läuft bald ab</span></button>`;
+  const ns=nLow+shop.filter(s=>!s.done).length;$('#nShop').hidden=!ns;$('#nShop').textContent=ns;$('#nExp').hidden=!nExp;$('#nExp').textContent=nExp;
+}
+function vVorrat(){
+  if(!items.length)return emptyStart();
+  const tog=`<div class="seg2" role="group" aria-label="Ansicht"><button data-vm="regal" aria-pressed="${vmode==='regal'}">Regal</button><button data-vm="liste" aria-pressed="${vmode==='liste'}">Liste</button></div>`;
+  if(vmode==='regal')return`<div class="bar"><input class="search" id="q" type="search" placeholder="Im Vorrat suchen …" value="${esc(q)}" aria-label="Vorrat durchsuchen">${tog}<button class="chip" id="onlyLow" aria-pressed="${onlyLow}">nur knapp</button>${sampleFn?'<button class="mini" data-bon>Kassenbon</button>':''}<button class="mini" data-tidy="pantry">Aufräumen</button></div>`+wrongBanner(i=>i.loc!=='Kühlschrank'&&i.loc!=='Tiefkühler')+vRegal();
+  const locs=['Alle',...LOCS.filter(l=>items.some(i=>i.loc===l))];
+  let list=items.filter(match).filter(i=>loc==='Alle'||i.loc===loc).filter(i=>!onlyLow||low(i));
+  let h=`<div class="bar"><input class="search" id="q" type="search" placeholder="Suchen …" value="${esc(q)}" aria-label="Vorrat durchsuchen">${tog}<button class="chip" id="onlyLow" aria-pressed="${onlyLow}">nur knapp</button>${sampleFn?'<button class="mini" data-bon>Kassenbon</button>':''}</div><div class="chips">${locs.map(l=>`<button class="chip" data-loc="${esc(l)}" aria-pressed="${l===loc}">${esc(l)}</button>`).join('')}</div>`;
+  h+=wrongBanner();
+  if(!list.length)return h+`<p class="empty">Nichts gefunden.</p>`;
+  for(const l of LOCS){const g=list.filter(i=>i.loc===l).sort(byName);if(!g.length)continue;h+=`<div class="grp"><span>${esc(l)}</span><span>${g.length}</span></div><ul class="list">${g.map(row).join('')}</ul>`}
+  return h;
+}
+/* ---------- Gewürzregal ---------- */
+const isSpice=i=>i.cat==='Gewürze'||i.cat==='Kräuter';
+const RACK={
+  oben:['Zwiebelpulver','Pommesgewürz','Oregano','Lorbeer','Koriander','Italienische Kräuter','Rosmarin','Thymian','Majoran'],
+  mitte:['Kurkuma','Kreuzkümmel','Muskatnuss','Knoblauch','Pfeffer','Curry','Chili (Glas 1)','Paprika (Glas 1)','Paprika (Glas 2)','Paprika (Glas 3)','Chili (Glas 2)','Cayennepfeffer'],
+  unten:['Salz','Garam Masala','Zimt','Gemüsebrühe','Hirschgewürz','Kräutermischung']};
+const RN={oben:'Leiste oben',mitte:'Leiste Mitte',unten:'Fach unten'};
+const CAP=12; // Plätze pro Leiste
+function autoRack(){
+  const sp=items.filter(isSpice),cnt={oben:0,mitte:0,unten:0},m=new Map();
+  for(const it of sp)if(it.rack&&RACK[it.rack])m.set(it.id,it.rack); // selbst platzierte zählen nicht zur automatischen Belegung – sie kommen zusätzlich dazu
+  const auto=sp.filter(i=>!(i.rack&&RACK[i.rack])).map(it=>{let pref='mitte',ord=999;for(const k in RACK){const ix=RACK[k].indexOf(it.name);if(ix>=0){pref=k;ord=ix}}return{it,pref,ord}})
+    .sort((a,b)=>a.ord-b.ord||(a.it.created||0)-(b.it.created||0)||a.it.name.localeCompare(b.it.name,'de'));
+  for(const a of auto){const order=a.pref==='unten'?['unten']:a.pref==='oben'?['oben','mitte','unten']:['mitte','oben','unten'];const r=order.find(k=>k==='unten'||cnt[k]<CAP);cnt[r]++;m.set(a.it.id,r)}
+  return m;
+}
+function rackOf(it){if(it.rack&&RACK[it.rack])return it.rack;return autoRack().get(it.id)||'mitte'}
+function posOf(it){if(typeof it.pos==='number')return it.pos;const i=RACK[rackOf(it)].indexOf(it.name);return i<0?100:i}
+const rowItems=r=>items.filter(isSpice).filter(i=>rackOf(i)===r).sort((a,b)=>posOf(a)-posOf(b)||byName(a,b));
+const COL=[[/kurkuma/,'#e3a21a'],[/curry/,'#d6aa25'],[/cayenne/,'#b9431f'],[/chili/,'#a8291a'],[/paprika/,'#bd3a20'],[/pfeffer/,'#3b342d'],[/kreuzk/,'#8c6a3b'],[/muskat/,'#7b5133'],[/knoblauch/,'#e4d3a6'],[/zwiebel/,'#dcc48d'],[/pommes/,'#c8792f'],[/zimt/,'#8e4c2b'],[/garam/,'#77492b'],[/brühe/,'#b98a37'],[/hirsch/,'#6a3a28'],[/salz/,'#f3f1ec'],[/koriander/,'#8f8658'],[/lorbeer/,'#7d8a50'],[/rosmarin/,'#7f8560'],[/oregano|thymian|majoran|kräuter|basilikum|petersilie|dill|schnittlauch/,'#6d7a45']];
+const colOf=n=>{n=n.toLowerCase();for(const[r,c]of COL)if(r.test(n))return c;return '#a27b4f'};
+const short=n=>n.replace(/\s*\(.*?\)\s*/g,'').trim();
+function rackJar(it,nr){
+  const lvl=it.level??4,h=Math.round(72*lvl/4),c=colOf(it.name),id='rj'+esc(it.id),nm=short(it.name)+'.';
+  const words=nm.split(' ');let l1=nm,l2='';if(nm.length>9&&words.length>1){l1=words.slice(0,-1).join(' ');l2=words[words.length-1]}
+  const tl=s=>s.length>8?` textLength="${Math.min(38,s.length*4.6)}" lengthAdjust="spacingAndGlyphs"`:'';
+  return`<svg viewBox="0 0 66 98" aria-hidden="true"><clipPath id="${id}"><rect x="7" y="22" width="52" height="72" rx="4"/></clipPath>
+<rect x="6" y="21" width="54" height="75" rx="5" fill="url(#glass)" stroke="#8a949a" stroke-opacity=".55"/>
+<g clip-path="url(#${id})"><rect x="6" y="${94-h}" width="54" height="${h}" fill="${c}"/><rect x="6" y="${94-h}" width="54" height="${h}" fill="url(#grain)"/></g>
+<rect x="9" y="24" width="3" height="68" rx="1.5" fill="#fff" opacity=".45"/>
+<rect x="12" y="33" width="42" height="48" fill="#141414"/>
+<text x="51" y="39" font-size="5" fill="#fff" text-anchor="end" font-family="Atkinson Hyperlegible,sans-serif">${nr}</text>
+<text x="14.5" y="${l2?53:59}" font-size="9" fill="#fff" font-family="Atkinson Hyperlegible,sans-serif"${tl(l1)}>${esc(l1)}</text>${l2?`<text x="14.5" y="63" font-size="9" fill="#fff" font-family="Atkinson Hyperlegible,sans-serif"${tl(l2)}>${esc(l2)}</text>`:''}
+<text x="15" y="77" font-size="3.6" fill="#bbb" font-family="Atkinson Hyperlegible,sans-serif">${it.cat==='Kräuter'?'Kräuter':'Gewürz'}</text>
+<rect x="8" y="3" width="50" height="16" rx="3" fill="url(#wood)"/><path d="M12 7h42M11 11h44M12 15h40" stroke="#9c7442" stroke-opacity=".35" stroke-width=".7"/><rect x="10" y="18" width="46" height="4" fill="#cfc6b6" opacity=".7"/></svg>`;
+}
+function tin(it){
+  const lvl=it.level??4,c=colOf(it.name),nm=short(it.name);
+  return`<svg viewBox="0 0 60 84" aria-hidden="true"><rect x="6" y="12" width="48" height="66" rx="4" fill="${c}"/><rect x="6" y="12" width="48" height="66" rx="4" fill="url(#grain)" opacity=".6"/><rect x="6" y="12" width="9" height="66" fill="#fff" opacity=".18"/>
+<rect x="6" y="34" width="48" height="26" fill="#fbf8f1"/><text x="30" y="49" font-size="7.5" font-weight="700" fill="#2a2420" text-anchor="middle" font-family="Atkinson Hyperlegible,sans-serif"${nm.length>10?' textLength="44" lengthAdjust="spacingAndGlyphs"':''}>${esc(nm)}</text>
+<rect x="6" y="${74-Math.round(14*lvl/4)}" width="3" height="${Math.round(14*lvl/4)}" fill="#fff" opacity=".6"/>
+<ellipse cx="30" cy="12" rx="24" ry="5" fill="#d8d2c6"/><rect x="6" y="6" width="48" height="6" fill="#d8d2c6"/><ellipse cx="30" cy="6" rx="24" ry="5" fill="#ebe6dc"/></svg>`;
+}
+function vGew(){
+  const sp=items.filter(isSpice);
+  let h=`<div class="bar"><input class="search" id="q" type="search" placeholder="Gewürz im Regal suchen …" value="${esc(q)}" aria-label="Gewürze durchsuchen"><button class="mini" data-new="Gewürze">+ Glas</button></div>`;
+  if(!sp.length)return h+`<div class="empty"><h2>Das Regal ist leer</h2><p>Lege ein Gewürz an – es erscheint als Glas mit Füllstand im Regal.</p><button class="btn" data-new="Gewürze">Gewürz hinzufügen</button></div>`;
+  let nr=0;
+  const j=(it,fach,extra)=>{nr++;return`<button class="j ${low(it)?'low':''}${extra?' extra':''}${match(it)?'':' dim'}" data-id="${esc(it.id)}" data-act="jar" aria-label="${esc(it.name)}, ${esc(LV[it.level??4])}"><span class="gl">${fach?tin(it):rackJar(it,nr)}</span><span class="cap">${esc(LV[it.level??4])}</span></button>`};
+  const ph=()=>`<span class="j ph" aria-hidden="true"><span class="gl"><svg viewBox="0 0 66 98"><rect x="6" y="21" width="54" height="75" rx="5" fill="none" stroke="#9aa3a8" stroke-dasharray="3 3" opacity=".5"/></svg></span><span class="cap">frei</span></span>`;
+  const rail=r=>{const l=rowItems(r);
+    if(r==='unten')return`<div class="rl"><span>${RN[r]}</span><span>${l.length}</span></div><div class="fach" data-zone="Gewürzregal|unten">${l.map(it=>j(it,true)).join('')||'<span class="racknote">leer</span>'}</div>`;
+    const ex=Math.max(0,l.length-CAP);
+    return`<div class="rl"><span>${RN[r]}</span><span>${Math.min(l.length,CAP)} / ${CAP}${ex?` · ${ex} zusätzlich`:''}</span></div><div class="rail" data-zone="Gewürzregal|${r}" style="--n:${Math.max(CAP,l.length)}">${l.map((it,i)=>j(it,false,i>=CAP)).join('')}${Array(Math.max(0,CAP-l.length)).fill(0).map(ph).join('')}</div>`};
+  const nl=sp.filter(low).length;
+  return h+`<div class="rack">${rail('oben')}${rail('mitte')}${rail('unten')}</div><p class="racknote">Antippen für den Füllstand, gedrückt halten und ziehen zum Umstellen.${nl?` <b style="color:var(--pap)">${nl} fast leer</b> – steht auf der Einkaufsliste.`:''}</p>`;
+}
+let jarId=null;
+function openJar(id){jarId=id;fillJar();$('#jdlg').showModal()}
+function fillJar(){
+  const it=items.find(x=>x.id===jarId);if(!it){$('#jdlg').open&&$('#jdlg').close();return}
+  const sp=isSpice(it)&&it.loc==='Gewürzregal';
+  $('#jT').textContent=it.name;$('#jN').textContent=[sp?RN[rackOf(it)]:it.loc+(SPOTS[it.loc]?' · '+SPOTS[it.loc][spotOf(it)]:''),it.note,it.mhd?'haltbar bis '+dd(it.mhd)+(expState(it)==='exp'?' (abgelaufen)':''):''].filter(Boolean).join(' · ');
+  const a=advice(it),w=wrongPlace(it),pl=plExp(it.name);
+  $('#jAdv').className='adv'+(w?' bad':'');$('#jAdv').hidden=!a&&!w&&!pl;
+  $('#jAdv').innerHTML=(w?`<b>Gehört eher in den ${esc(w.to)}.</b> `:'')+(a?esc('Lagerung: '+a.t):'')+(pl&&!w?`<br><small>Gewohnter Platz: ${esc(pl.loc)}</small>`:'')+(w?`<div><button class="mini" data-jfix="${esc(w.to)}">In den ${esc(w.to)} räumen</button><button class="mini" data-jok>Passt so</button></div>`:'');
+  $('#jLvBox').hidden=!isF(it);$('#jAmtBox').hidden=isF(it);
+  const zs=zonesFor(it),cz=curZone(it);$('#jPlace').innerHTML=zs.map(([v,l])=>`<option value="${esc(v)}"${v===cz?' selected':''}>${esc(l)}</option>`).join('');
+  $('#jArr').hidden=!visualZone(cz);$('#jAmt').textContent=val(it);
+  $('#jLv').innerHTML=LV.map((l,i)=>`<button data-lv="${i}" aria-pressed="${(it.level??4)===i}">${esc(l)}</button>`).join('');
+}
+function moveJar(id,dir){
+  const it=items.find(x=>x.id===id);if(!it)return;const row=rowItems(rackOf(it)),i=row.findIndex(x=>x.id===id),k=i+dir;if(k<0||k>=row.length)return;
+  [row[i],row[k]]=[row[k],row[i]];row.forEach((x,n)=>{if(x.pos!==n)store.put({...x,pos:n})});
+}
+$('#jLv').addEventListener('click',e=>{const b=e.target.closest('[data-lv]');if(!b)return;const it=items.find(x=>x.id===jarId);if(!it)return;store.put({...it,mode:'fuell',level:+b.dataset.lv,upd:Date.now()});fillJar()});
+$('#jdlg').addEventListener('click',e=>{const b=e.target.closest('[data-mv]');if(b)moveIn(jarId,+b.dataset.mv)});
+$('#jPlace').addEventListener('change',e=>{dropTo(jarId,e.target.value,null);setTimeout(fillJar,0)});
+$('#jAmtBox').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b){bump(jarId,+b.dataset.d);setTimeout(fillJar,0)}});
+$('#jAdv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.jfix)moveTo(jarId,b.dataset.jfix);else keepHere(jarId);setTimeout(fillJar,0)});
+$('#jClose').onclick=()=>$('#jdlg').close();
+$('#jEdit').onclick=()=>{$('#jdlg').close();openEd(jarId)};
+function vShop(){
+  const auto=items.filter(low).sort(byName),man=shop.slice().sort((a,b)=>(a.done-b.done)||a.ts-b.ts);
+  let h=`<div class="bar"><h2 style="font-size:26px;flex:1">Einkaufsliste</h2>${sampleFn?'<button class="mini" data-bon>Kassenbon</button>':''}<button class="mini" id="copy">Liste kopieren</button></div>`;
+  h+=`<div class="grp"><span>Aus dem Vorrat – knapp oder leer</span><span>${auto.length}</span></div>`;
+  h+=auto.length?`<ul class="list shop">${auto.map(it=>`<li data-id="${esc(it.id)}"><label><span>${jar(it)}</span><span><b>${esc(it.name)}</b><small>${esc(it.loc)} · jetzt: ${esc(val(it))}</small></span></label><button class="mini" data-act="fill">Aufgefüllt</button></li>`).join('')}</ul>`:`<p class="empty">Alles ausreichend da.</p>`;
+  h+=`<div class="grp"><span>Zusätzlich</span><span>${man.filter(s=>!s.done).length}</span></div><form class="addrow" id="addS"><input id="sIn" placeholder="z. B. Zitronen, Sahne …" autocomplete="off" aria-label="Eintrag für Einkaufsliste"><button class="btn">Dazu</button></form>`;
+  if(man.length)h+=`<ul class="list shop">${man.map(s=>`<li class="${s.done?'done':''}" data-sid="${esc(s.id)}"><label><input type="checkbox" ${s.done?'checked':''} data-act="tick"><span>${esc(s.name)}</span></label><button class="mini" data-act="toVorrat" title="In den Vorrat übernehmen">→ Vorrat</button></li>`).join('')}</ul>`;
+  if(man.some(s=>s.done))h+=`<p><button class="mini" id="clrDone">Erledigte entfernen</button></p>`;
+  return h;
+}
+function vAblauf(){
+  const w=items.filter(i=>i.mhd).sort((a,b)=>a.mhd.localeCompare(b.mhd));
+  if(!w.length)return`<div class="empty"><h2>Keine Daten eingetragen</h2><p>Trage beim Bearbeiten eines Artikels „Mindestens haltbar bis“ ein, dann erscheint er hier – sortiert nach dem Datum.</p></div>`;
+  const ex=w.filter(i=>days(i.mhd)<0),so=w.filter(i=>{const d=days(i.mhd);return d>=0&&d<=7}),mo=w.filter(i=>{const d=days(i.mhd);return d>7&&d<=30}),la=w.filter(i=>days(i.mhd)>30);
+  const g=(t,l)=>l.length?`<div class="grp"><span>${t}</span><span>${l.length}</span></div><ul class="list">${l.map(row).join('')}</ul>`:'';
+  return g('Abgelaufen',ex)+g('Nächste 7 Tage',so)+g('Nächste 30 Tage',mo)+g('Später',la);
+}
+function emptyStart(){return`<div class="empty"><h2>Deine Vorratskammer ist leer</h2><p>Starte mit deinem aktuellen Bestand aus den Fotos (Vorräte, Öle &amp; Saucen, Gewürzregal) – danach Füllstände kurz prüfen und anpassen.</p><p style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" id="starter">Meinen Bestand laden</button><button class="btn ghost" data-new="">Leer starten</button></p></div>`}
+function more(){return`<details class="more"><summary>Sichern &amp; Wiederherstellen</summary><p>Alle Daten als Datei sichern oder eine Sicherung (z. B. aus der Claude-Version) einlesen. Gleiche Artikel werden dabei überschrieben, nicht doppelt angelegt.</p><p style="display:flex;gap:8px;flex-wrap:wrap"><button class="mini" id="expF">Sicherung herunterladen</button><button class="mini" id="exp">Als Text kopieren</button><label class="mini" style="display:inline-flex;align-items:center;cursor:pointer">Sicherung einlesen<input type="file" id="impF" accept=".json,application/json,text/plain" hidden></label></p><textarea id="impT" placeholder="… oder gesicherten Text hier einfügen" aria-label="Import"></textarea><button class="mini" id="imp">Text importieren</button>${fb&&fb.auth.currentUser?`<p>Angemeldet als ${esc(fb.auth.currentUser.email||'')} · <button class="mini" id="logout">Abmelden</button></p>`:''}</details>`}
+function importData(d){let n=0;for(const it of d.items||[]){if(it&&it.name){store.put({...it,id:it.id||uid()});n++}}for(const x of d.shop||[]){if(x&&x.name)store.putS({...x,id:x.id||uid()})}for(const p of d.places||[]){if(p&&p.loc)store.putP({...p,id:p.id||pkey(p.name||'')})}toast(n+' Artikel importiert')}
+const dump=()=>JSON.stringify({app:'vorratskammer',v:1,items:items.map(strip).map((x,i)=>({...x,id:items[i].id})),shop:shop.map(x=>({...x})),places:places.map(x=>({...x}))});
+
+function render(){
+  if(!store)return;
+  stats();
+  const f=document.activeElement&&document.activeElement.id==='q',pos=f?document.activeElement.selectionStart:0;
+  const mOpen=!!(document.querySelector('details.more')||{}).open;
+  $('#main').innerHTML=({vorrat:vVorrat,kuehl:vKuehl,gewuerze:vGew,einkauf:vShop,ablauf:vAblauf}[view])()+more();
+  if(mOpen){const d=document.querySelector('details.more');if(d)d.open=true}
+  if(f){const i=$('#q');if(i){i.focus();i.setSelectionRange(pos,pos)}}
+  for(const b of document.querySelectorAll('#tabs button'))b.setAttribute('aria-selected',b.dataset.v===view);
+}
+
+/* ---------- Dialog ---------- */
+const fill=(sel,arr)=>$(sel).innerHTML=arr.map((v,i)=>`<option value="${typeof v==='string'&&sel!=='#fLevel'&&sel!=='#fMinLv'?esc(v):i}">${esc(v)}</option>`).join('');
+fill('#fCat',CATS);fill('#fLoc',LOCS);fill('#fUnit',UNITS);fill('#fLevel',LV);fill('#fMinLv',LV);
+const modeOf=()=>document.querySelector('input[name=mode]:checked').value;
+function syncSpot(){const sp=['Gewürze','Kräuter'].includes($('#fCat').value),S=sp?{oben:'Leiste oben',mitte:'Leiste Mitte',unten:'Fach unten (Dosen, Beutel)'}:SPOTS[$('#fLoc').value];const cur=$('#fRack').value;
+  $('#boxRack').hidden=!S;if(!S)return;$('#rackL').textContent=sp?'Platz im Gewürzregal':'Platz im '+$('#fLoc').value;
+  $('#fRack').innerHTML='<option value="">automatisch</option>'+Object.entries(S).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('');$('#fRack').value=S[cur]?cur:''}
+$('#fLoc').addEventListener('change',syncSpot);
+function updAdv(){const it={name:$('#fName').value,cat:$('#fCat').value,loc:$('#fLoc').value},a=advice(it),p=plExp(it.name);
+  const bad=a&&!a.ok.includes(it.loc)&&!(p&&p.loc===it.loc);$('#fAdv').hidden=!a&&!p;$('#fAdv').className='adv'+(bad?' bad':'');
+  $('#fAdv').textContent=(a?'Lagerung: '+a.t:'')+(p?` Gewohnter Platz: ${p.loc}.`:'')+(bad?` Empfohlen: ${a.best}.`:'')}
+for(const el of['#fLoc','#fCat'])$(el).addEventListener('change',updAdv);
+$('#fName').addEventListener('input',updAdv);
+$('#fName').addEventListener('change',()=>{if(editId)return;const p=placeOf($('#fName').value);if(p){$('#fLoc').value=p.loc;if(p.cat&&CATS.includes(p.cat))$('#fCat').value=p.cat;if(p.unit&&UNITS.includes(p.unit))$('#fUnit').value=p.unit;syncMode();if(p.spot)$('#fRack').value=p.spot}updAdv()});
+function syncMode(){syncSpot();const f=modeOf()==='fuell';$('#boxMenge').hidden=f;$('#boxFuell').hidden=!f;$('#boxMin').style.visibility=f?'hidden':'visible'}
+for(const r of document.querySelectorAll('input[name=mode]'))r.addEventListener('change',syncMode);
+$('#fCat').addEventListener('change',()=>{syncMode();if(editId)return;const sp=['Gewürze','Kräuter'].includes($('#fCat').value);document.querySelector(`input[name=mode][value=${sp?'fuell':'menge'}]`).checked=true;if(sp)$('#fLoc').value='Gewürzregal';syncMode()});
+function openEd(id,preset){
+  editId=id||null;const it=id?items.find(x=>x.id===id):{name:preset?.name||'',cat:preset?.cat||'Sonstiges',loc:preset?.loc||(preset?.cat==='Gewürze'?'Gewürzregal':'Vorratsschrank'),mode:preset?.cat==='Gewürze'?'fuell':'menge',amt:1,unit:'Stück',min:'',level:4,minLv:1,mhd:'',note:''};
+  $('#edT').textContent=id?'Artikel bearbeiten':'Neuer Artikel';$('#edDel').hidden=!id;
+  $('#fName').value=it.name;$('#fCat').value=it.cat;$('#fLoc').value=it.loc;$('#fAmt').value=it.amt??0;$('#fUnit').value=it.unit||'Stück';$('#fMin').value=it.min||'';
+  $('#fLevel').value=it.level??4;$('#fMinLv').value=it.minLv??1;$('#fMhd').value=it.mhd||'';$('#fNote').value=it.note||'';document.querySelector(`input[name=mode][value=${it.mode||'menge'}]`).checked=true;syncMode();$('#fRack').value=(isSpice(it)?it.rack:it.spot)||'';
+  document.querySelector(`input[name=mode][value=${it.mode||'menge'}]`).checked=true;syncMode();
+  $('#names').innerHTML=[...new Set(items.map(i=>i.name))].map(n=>`<option value="${esc(n)}">`).join('');
+  updAdv();$('#dlg').showModal();if(!id)$('#fName').focus();
+}
+$('#ed').addEventListener('submit',e=>{
+  e.preventDefault();const name=$('#fName').value.trim();if(!name)return;
+  const old=editId?items.find(x=>x.id===editId):null;
+  const it={...(old||{}),id:editId||uid(),name,cat:$('#fCat').value,loc:$('#fLoc').value,mode:modeOf(),amt:Math.max(0,+$('#fAmt').value||0),unit:$('#fUnit').value,min:Math.max(0,+$('#fMin').value||0),level:+$('#fLevel').value,minLv:+$('#fMinLv').value,mhd:$('#fMhd').value,note:$('#fNote').value.trim(),upd:Date.now()};
+  if(!old)it.created=Date.now();
+  const rk=$('#boxRack').hidden?'':$('#fRack').value;delete it.rack;delete it.spot;if(rk){if(isSpice(it))it.rack=rk;else it.spot=rk}
+  if(old&&rackOf(old)!==rackOf(it))delete it.pos;
+  if(old&&old.loc!==it.loc)delete it.okLoc;
+  store.put(it);remember(it);$('#dlg').close();
+});
+$('#edCancel').onclick=()=>$('#dlg').close();
+$('#edDel').onclick=()=>{const it=items.find(x=>x.id===editId);$('#dlg').close();if(!it)return;store.del(it.id);toast(`„${it.name}“ gelöscht`,()=>store.put(it))};
+
+let tt;function toast(t,undo){$('#toastT').textContent=t;$('#toastU').hidden=!undo;$('#toastU').onclick=()=>{undo&&undo();$('#toast').hidden=true};$('#toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('#toast').hidden=true,5000)}
+
+/* ---------- Ereignisse ---------- */
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;q='';render()});
+$('#stats').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){view=b.dataset.go;render()}});
+$('#fab').onclick=()=>openEd(null,view==='gewuerze'?{cat:'Gewürze'}:view==='kuehl'?{loc:'Kühlschrank'}:null);
+$('#main').addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;render()}});
+$('#main').addEventListener('submit',e=>{if(e.target.id!=='addS')return;e.preventDefault();const v=$('#sIn').value.trim();if(!v)return;store.putS({id:uid(),name:v,done:false,ts:Date.now()});setTimeout(()=>$('#sIn')&&$('#sIn').focus(),0)});
+$('#main').addEventListener('change',async e=>{if(e.target.id==='impF'&&e.target.files[0]){try{importData(JSON.parse(await e.target.files[0].text()))}catch(_){toast('Datei konnte nicht gelesen werden')}return}if(e.target.dataset.act==='tick'){const s=shop.find(x=>x.id===e.target.closest('[data-sid]').dataset.sid);if(s)store.putS({...s,done:e.target.checked})}});
+$('#main').addEventListener('click',async e=>{
+  if(Date.now()-justDragged<450){e.preventDefault();return}
+  const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.loc!==undefined){loc=t.dataset.loc;return render()}
+  if(t.id==='onlyLow'){onlyLow=!onlyLow;return render()}
+  if(t.dataset.new!==undefined)return openEd(null,t.dataset.new?{cat:t.dataset.new}:null);
+  if(t.id==='starter')return starter();
+  if(t.dataset.bon!==undefined)return openBon();
+  if(t.dataset.tidy){const f=t.dataset.tidy==='fridge'?i=>i.loc==='Kühlschrank'||i.loc==='Tiefkühler':i=>i.loc==='Vorratsschrank'&&!isSpice(i);const l=items.filter(f).filter(i=>typeof i.pos==='number');
+    if(!l.length){toast('Schon ordentlich einsortiert');return}for(const it of l){const n={...it};delete n.pos;store.put(n)}toast('Ordentlich einsortiert',()=>{for(const it of l)store.put(it)});return}
+  if(t.dataset.vm){vmode=t.dataset.vm;try{localStorage.setItem('vk.vmode',vmode)}catch(_){}return render()}
+  if(t.id==='clrDone'){for(const s of shop.filter(x=>x.done))store.delS(s.id);return}
+  if(t.id==='copy'){const txt=[...items.filter(low).map(i=>'- '+i.name),...shop.filter(s=>!s.done).map(s=>'- '+s.name)].join('\n')||'(leer)';try{await navigator.clipboard.writeText('Einkaufsliste\n'+txt);toast('Liste kopiert')}catch(_){toast('Kopieren nicht möglich')}return}
+  if(t.id==='exp'){try{await navigator.clipboard.writeText(dump());toast('Daten kopiert')}catch(_){toast('Kopieren nicht möglich')}return}
+  if(t.id==='expF'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));a.download='vorratskammer-sicherung-'+ymd(today())+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);return}
+  if(t.id==='imp'){try{importData(JSON.parse($('#impT').value))}catch(_){toast('Text konnte nicht gelesen werden')}return}
+  if(t.id==='logout'){fb&&fb.AU.signOut(fb.auth);return}
+  const sid=t.closest('[data-sid]');
+  if(sid&&t.dataset.act==='toVorrat'){const s=shop.find(x=>x.id===sid.dataset.sid);if(!s)return;const ex=items.find(i=>i.name.toLowerCase()===s.name.toLowerCase());store.delS(s.id);ex?openEd(ex.id):openEd(null,{name:s.name});return}
+  const host=t.closest('[data-id]');if(!host)return;const id=host.dataset.id,act=t.dataset.act;
+  if(act==='fixloc')return moveTo(id,t.dataset.to);if(act==='okloc')return keepHere(id);
+  if(act==='jar'||act==='item')openJar(id);else if(act==='edit')openEd(id);else if(act==='inc')bump(id,1);else if(act==='dec')bump(id,-1);
+  else if(act==='fill'){const it=items.find(x=>x.id===id);if(!it)return;if(isF(it)){store.put({...it,level:4,upd:Date.now()});toast(`„${it.name}“ wieder voll`,()=>store.put(it))}else openEd(id)}
+});
+
+/* Startbestand aus Axels Fotos (08.12.2026) – Füllstände geschätzt */
+const NUD='Nudeln, Reis & Getreide',BAK='Backzutaten',SAU='Öle, Essig & Saucen',G='Gewürze',K='Kräuter';
+const MENGE=[ // name, kategorie, menge, einheit, nachkaufen ab, mhd, notiz
+  ['Risoni','Barilla',NUD,1,'Pck.',0],['Penne','Hello Fresh, 270 g',NUD,1,'Pck.',0],['Linguine','De Cecco, 500 g',NUD,1,'Pck.',0],
+  ['Lasagneplatten','Edeka, 500 g',NUD,1,'Pck.',0],['Basmati-Reis','',NUD,1,'Pck.',0],['Rote Linsen','Edeka Bio',NUD,1,'Pck.',0],
+  ['Polenta (Maisgrieß)','Alnatura',NUD,1,'Pck.',0],['Weizenmehl Type 405','5-kg-Sack',BAK,5,'kg',1],['Weizenmehl Type 405','1-kg-Packung',BAK,1,'kg',0],
+  ['Zucker (Raffinade)','1 kg',BAK,1,'kg',0],['Speisestärke','Gut & Günstig',BAK,1,'Pck.',0],['Kakao, schwach entölt','Alnatura',BAK,1,'Pck.',0],
+  ['Panko-Paniermehl','Leimer',BAK,1,'Pck.',0],['Vanillinzucker','',BAK,8,'Pck.',2],['Backpulver','',BAK,6,'Pck.',2],
+  ['Sojasauce dunkel','',SAU,2,'Flasche',0]];
+const FUELL=[ // name, notiz, kategorie, ort, füllstand 0–4, mhd
+  ['Farfalle (Vollkorn)','im Vorratsglas',NUD,'Vorratsschrank',4],['Rohrzucker','im Vorratsglas – Inhalt bitte prüfen',BAK,'Vorratsschrank',3],
+  ['Rapsöl','',SAU,'Vorratsschrank',3],['Sonnenblumenöl','Brändle vita',SAU,'Vorratsschrank',2],['Sonnenblumenöl','Gut & Günstig',SAU,'Vorratsschrank',1],
+  ['Worcestersauce','Ostmann',SAU,'Vorratsschrank',3],['Condimento Bianco','',SAU,'Vorratsschrank',3],['Weißweinessig lieblich','Kühne',SAU,'Vorratsschrank',2],
+  ['Tafelessig','',SAU,'Vorratsschrank',3],['Aceto Balsamico','500 ml',SAU,'Vorratsschrank',3],['Agavendicksaft','Alnatura','Süßes & Snacks','Vorratsschrank',2],
+  ['Tomatenketchup','Werder',SAU,'Kühlschrank',3],['American Burger Sauce','Heinz',SAU,'Kühlschrank',3],
+  ['Senf mittelscharf','Löwensenf Bio',SAU,'Kühlschrank',1],['Senf medium pikant','Löwensenf, 200 ml',SAU,'Kühlschrank',3,'2027-06-25'],
+  ['Senf extra scharf','Löwensenf',SAU,'Kühlschrank',3,'2027-01-01'],
+  ['Zwiebelpulver','',G],['Pommesgewürz','',G],['Oregano','',K],['Lorbeer','',K],['Koriander','',G],['Italienische Kräuter','',K],['Rosmarin','',K],['Thymian','',K],['Majoran','',K],
+  ['Kurkuma','',G],['Kreuzkümmel','',G],['Muskatnuss','',G],['Knoblauch','Glas + Nachfüllbeutel Ostmann',G,'Gewürzregal',4],['Pfeffer','Glas + Nachfüllbeutel',G,'Gewürzregal',4],['Curry','',G],
+  ['Chili (Glas 1)','Sorte bitte ergänzen',G],['Chili (Glas 2)','Sorte bitte ergänzen',G],['Paprika (Glas 1)','Sorte bitte ergänzen, z. B. edelsüß',G],['Paprika (Glas 2)','Sorte bitte ergänzen',G],['Paprika (Glas 3)','Sorte bitte ergänzen',G],
+  ['Cayennepfeffer','',G],['Salz','Bad Reichenhaller, 500 g',G,'Gewürzregal',4],['Salz','im Glas',G,'Gewürzregal',3],['Garam Masala','Ostmann',G],['Zimt','Ostmann',G],
+  ['Gemüsebrühe','2 Gläser',G,'Gewürzregal',4],['Hirschgewürz','Beutel',G],['Kräutermischung','Glas ohne Etikett',K,'Gewürzregal',4]];
+function starter(){
+  const now=Date.now();
+  for(const[n,note,c,a,u,m,mhd]of MENGE)store.put({id:uid(),name:n,cat:c,loc:'Vorratsschrank',mode:'menge',amt:a,unit:u,min:m,level:4,minLv:1,mhd:mhd||'',note,created:now});
+  for(const[n,note,c,l,lv,mhd]of FUELL)store.put({id:uid(),name:n,cat:c,loc:l||'Gewürzregal',mode:'fuell',level:lv??2,minLv:1,amt:0,unit:'Glas',min:0,mhd:mhd||'',note,created:now});
+  toast(`${MENGE.length+FUELL.length} Artikel aus deinen Fotos geladen – Füllstände bitte prüfen`);
+}
+
+/* ---------- Lagerhinweise & gewohnter Platz ---------- */
+let places=[];
+const pkey=n=>String(n).toLowerCase().trim().replace(/[^a-z0-9äöüß]+/g,'-').replace(/^-|-$/g,'')||'x';
+const ADV=[
+ [/ketchup|burger|mayo|senf|remoulade|dressing|grillsauce|bbq|pesto|tomatenmark/,'Kühlschrank',['Kühlschrank','Vorratsschrank'],'Ungeöffnet im Vorratsschrank, nach dem Öffnen in den Kühlschrank (Türfach).'],
+ [/sojasauce|soja sauce|worcester|essig|balsamico|condimento/,'Vorratsschrank',['Vorratsschrank','Kühlschrank'],'Lichtgeschützt im Vorratsschrank – der Kühlschrank ist nicht nötig.'],
+ [/öl$|öl\s|olivenöl|rapsöl/,'Vorratsschrank',['Vorratsschrank','Keller'],'Dunkel und kühl, aber nicht neben dem Herd. Nicht in den Kühlschrank – Olivenöl flockt dort aus.'],
+ [/^eier|\beier\b/,'Kühlschrank',['Kühlschrank','Vorratsschrank'],'Am besten im Kühlschrank, gern im Fach statt in der Tür – dort schwankt die Temperatur.'],
+ [/milch|sahne|joghurt|quark|käse|butter|schmand|tofu|wurst|schinken|fleisch|hähnchen|hack|fisch|lachs/,'Kühlschrank',['Kühlschrank','Tiefkühler'],'Gehört in den Kühlschrank.'],
+ [/dosentomaten|passierte|tomaten.*dose/,'Vorratsschrank',['Vorratsschrank','Keller'],'Geschlossen im Vorratsschrank, angebrochen umfüllen und in den Kühlschrank.'],
+ [/tomate/,'Vorratsschrank',['Vorratsschrank'],'Nicht in den Kühlschrank – Tomaten verlieren dort ihr Aroma.'],
+ [/banane/,'Vorratsschrank',['Vorratsschrank'],'Bei Raumtemperatur und getrennt von anderem Obst – Bananen lassen es schneller reifen.'],
+ [/avocado/,'Vorratsschrank',['Vorratsschrank','Kühlschrank'],'Unreif bei Raumtemperatur, reif in den Kühlschrank – dann hält sie noch 2–3 Tage.'],
+ [/süßkartoffel|suesskartoffel|kartoffel/,'Vorratsschrank',['Vorratsschrank','Keller'],'Dunkel und kühl, nicht neben Zwiebeln – und nicht in den Kühlschrank.'],
+ [/zwiebel|knoblauch/,'Vorratsschrank',['Vorratsschrank','Keller'],'Trocken und luftig, nicht im Kühlschrank und nicht neben Kartoffeln.'],
+ [/paprika|karotte|möhre|gurke|zucchini|brokkoli|salat|spinat|beeren|trauben|pilze|champignon|lauch|kohl|sellerie|radieschen|zitrone/,'Kühlschrank',['Kühlschrank'],'Im Gemüsefach des Kühlschranks bleibt es deutlich länger frisch.'],
+ [/wraps|tortilla|toast|brot|brötchen/,'Vorratsschrank',['Vorratsschrank','Kühlschrank','Tiefkühler'],'Verschlossen im Vorratsschrank; angebrochen gut verschließen. Lässt sich auch einfrieren.'],
+ [/dicksaft|honig|sirup/,'Vorratsschrank',['Vorratsschrank'],'Bei Raumtemperatur – im Kühlschrank wird es zäh und kristallisiert.'],
+ [/mehl|zucker|reis|nudel|pasta|penne|risoni|linguine|farfalle|lasagne|linsen|grieß|polenta|haferflocken|kakao|stärke|panko|paniermehl|backpulver|vanill|bohnen|kichererbsen|müsli/,'Vorratsschrank',['Vorratsschrank','Keller'],'Trocken, kühl und gut verschlossen lagern.']];
+const CADV={'Gewürze':['Gewürzregal',['Gewürzregal','Vorratsschrank'],'Dunkel und trocken, nicht direkt über dem Herd – Dampf lässt Gewürze verklumpen.'],'Kräuter':['Gewürzregal',['Gewürzregal','Vorratsschrank'],'Getrocknete Kräuter dunkel und luftdicht lagern.'],'Tiefkühl':['Tiefkühler',['Tiefkühler'],'Bei −18 °C; aufgetaut nicht wieder einfrieren.'],'Milchprodukte & Eier':['Kühlschrank',['Kühlschrank'],'Gehört in den Kühlschrank.'],'Fleisch & Fisch':['Kühlschrank',['Kühlschrank','Tiefkühler'],'Im Kühlschrank ganz unten, dort ist es am kältesten.']};
+function advice(it){
+  if(!isSpice(it)){const n=String(it.name||'').toLowerCase();for(const[r,b,ok,t]of ADV)if(r.test(n))return{best:b,ok,t}}
+  const c=CADV[it.cat];return c?{best:c[0],ok:c[1],t:c[2]}:null;
+}
+const plExp=name=>places.find(p=>p.id===pkey(name));
+function placeOf(name){const p=plExp(name);if(p)return p;const it=items.find(i=>pkey(i.name)===pkey(name));return it?{loc:it.loc,spot:it.spot,cat:it.cat,unit:it.unit,fromItem:true}:null}
+function remember(it){const k=pkey(it.name),p=plExp(it.name);if(p&&p.loc===it.loc&&(p.spot||'')===(it.spot||''))return;const d={id:k,name:it.name,loc:it.loc,cat:it.cat||'',unit:it.unit||''};if(it.spot)d.spot=it.spot;store.putP(d)}
+function wrongPlace(it){
+  if(it.okLoc&&it.okLoc===it.loc)return null;
+  const p=plExp(it.name);if(p)return p.loc!==it.loc?{to:p.loc,why:'Dort bewahrst du es normalerweise auf.'}:null;
+  const a=advice(it);return a&&!a.ok.includes(it.loc)?{to:a.best,why:a.t}:null;
+}
+function moveTo(id,loc){const it=items.find(x=>x.id===id);if(!it)return;const n={...it,loc,upd:Date.now()};delete n.spot;delete n.okLoc;store.put(n);remember(n);toast(`„${it.name}“ → ${loc}`,()=>store.put(it))}
+function keepHere(id){const it=items.find(x=>x.id===id);if(!it)return;const n={...it,okLoc:it.loc};store.put(n);remember(n)}
+function wrongBanner(f){
+  const w=items.filter(f||(()=>true)).map(it=>({it,w:wrongPlace(it)})).filter(x=>x.w);if(!w.length)return'';
+  return`<details class="warnb"${w.length<=3?' open':''}><summary>${w.length} Artikel vermutlich falsch gelagert</summary><ul>${w.map(({it,w})=>`<li data-id="${esc(it.id)}"><span><b>${esc(it.name)}</b> steht im ${esc(it.loc)} – gehört in den ${esc(w.to)}<small>${esc(w.why)}</small></span><button class="mini" data-act="fixloc" data-to="${esc(w.to)}">Umräumen</button><button class="mini" data-act="okloc">Passt so</button></li>`).join('')}</ul></details>`;
+}
+/* ---------- Vorratsregal & Kühlschrank ---------- */
+let vmode='regal';try{vmode=localStorage.getItem('vk.vmode')||'regal'}catch(e){}
+const PGRP={backen:'Backen',nudeln:'Nudeln, Reis & Hülsenfrüchte',konserven:'Konserven & Gläser',suess:'Brot, Süßes & Snacks',obst:'Obst & Gemüse',getraenke:'Getränke',fluessig:'Öle, Essig & Saucen',sonst:'Sonstiges'};
+const SPOTS={Vorratsschrank:PGRP,Kühlschrank:{oben:'Fach oben',mitte:'Fach Mitte',unten:'Fach unten',tuer:'Türfach',gemuese:'Gemüsefach'}};
+const hash=s=>{let h=7;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h};
+const PACK=['#c62828','#1e4fa3','#e9a21b','#2e7d32','#e0601c','#6a2c8a','#00838f','#5d4037','#2b4c7e','#b23a48'];
+const has=(n,r)=>r.test(n.toLowerCase());
+function kindOf(it){
+  const n=it.name,u=it.unit;
+  if(it.cat==='Obst & Gemüse'&&!['Dose','Glas','Flasche','Pck.'].includes(u))return 'prod';
+  if(has(n,/\beier\b|^eier/))return 'eggs';
+  if(has(n,/butter|margarine/))return 'butter';
+  if(has(n,/senf|tomatenmark|mayo.*tube/))return 'tube';
+  if(has(n,/milch|sojadrink|^soja$|haferdrink|sahne|(?<!dick)saft/)&&u!=='Flasche')return 'carton';
+  if(u==='Flasche'||has(n,/öl\b|öl$|essig|sauce|soße|ketchup|balsamico|condimento|sirup|dicksaft/))return 'bottle';
+  if(u==='Dose')return 'can';
+  if(u==='Glas'||(isF(it)&&it.loc==='Vorratsschrank'))return 'jar';
+  if(has(n,/backpulver|vanill|hefe|pudding|natron|tütchen/))return 'sachet';
+  if(has(n,/tofu|feta|käse|wurst|aufschnitt/))return 'block';
+  if(has(n,/wraps|tortilla|toast/))return 'flat';
+  if(has(n,/linguine|spaghetti|lasagne/))return 'long';
+  if(u==='kg'||(u==='g'&&+it.amt>=500&&has(n,/mehl|zucker|grieß|reis/)))return 'sack';
+  return 'box';
+}
+const LIQ=[[/soja/,'#2b1a12'],[/balsamico/,'#3a1d14'],[/worcester/,'#4a2c1a'],[/ketchup/,'#b3261e'],[/burger|mayo/,'#e09a5a'],[/agaven|sirup|honig/,'#d9a441'],[/condimento|weißwein|essig/,'#eadb9f'],[/raps|sonnenblumen|öl/,'#e8c547']];
+const liq=n=>{n=n.toLowerCase();for(const[r,c]of LIQ)if(r.test(n))return c;return '#c98d4a'};
+const PRO=[[/paprika/,'#d32f2f'],[/avocado/,'#3e5a1e'],[/tomate/,'#e53935'],[/banane/,'#f2c230'],[/zwiebel.*rot|rote zwiebel/,'#7b2d5b'],[/zwiebel/,'#c8955a'],[/süßkart|suesskart/,'#b4643c'],[/karotte|möhre/,'#ef7d1a'],[/kartoffel/,'#c9a46a'],[/zitrone/,'#f5d33b'],[/apfel/,'#c62828'],[/gurke|zucchini|brokkoli|salat/,'#4f8a2b'],[/knoblauch/,'#efe6d0']];
+const proC=n=>{n=n.toLowerCase();for(const[r,c]of PRO)if(r.test(n))return c;return '#7cb342'};
+const cnt=it=>{const a=+it.amt||0;return isF(it)?1:['Stück','Pck.','Dose','Glas','Flasche','Beutel','Bund'].includes(it.unit)?Math.max(1,Math.ceil(a)):1};
+const fillOf=it=>isF(it)?(it.level??4)/4:((+it.amt||0)>0?1:0);
+function shape(it){
+  const k=kindOf(it),n=it.name.toLowerCase(),c=PACK[hash(it.name)%PACK.length],v=hash(it.id)%9,f=fillOf(it);
+  const copies=Math.min(k==='prod'?6:4,cnt(it));let w,h,one;
+  const sh=(W,H)=>`<rect x="${W*.78}" y="0" width="${W*.22}" height="${H}" fill="#000" opacity=".13"/>`;
+  if(k==='box'){w=38;h=56;one=`<rect x=".5" y=".5" width="${w-1}" height="${h-1}" rx="2" fill="${c}"/><rect x="0" y="0" width="${w}" height="6" fill="#fff" opacity=".25"/><rect x="4" y="${h*.36}" width="${w-8}" height="${h*.3}" rx="2" fill="#fffaf0"/><circle cx="${w/2}" cy="${h*.51}" r="${Math.min(6,w/6)}" fill="${c}" opacity=".7"/>${sh(w,h)}`}
+  else if(k==='long'){w=74;h=n.includes('lasagne')?44:22;one=`<rect x=".5" y=".5" width="${w-1}" height="${h-1}" rx="2" fill="${n.includes('lasagne')?'#2e7d32':'#1e6fc0'}"/><rect x="8" y="${h*.25}" width="${w*.45}" height="${h*.5}" rx="2" fill="#fff8e6"/><rect x="${w*.62}" y="${h*.2}" width="${w*.3}" height="${h*.6}" fill="#f3d98a" opacity=".9"/>`}
+  else if(k==='sack'){const kg=it.unit==='kg'?+it.amt||1:(+it.amt||0)/1000;w=Math.round(44+10*Math.sqrt(Math.min(kg,5)));h=Math.round(56+12*Math.min(kg,5));one=`<path d="M3 ${h} L4 14 Q${w/2} 4 ${w-4} 14 L${w-3} ${h} Z" fill="#f4f1ea" stroke="#d9d2c4"/><path d="M4 14 Q${w/2} 4 ${w-4} 14 L${w-4} 20 Q${w/2} 12 4 20Z" fill="#e6dfd0"/><rect x="8" y="${h*.42}" width="${w-16}" height="5" fill="${c}"/><rect x="10" y="${h*.55}" width="${w-20}" height="4" fill="${c}" opacity=".7"/>${sh(w,h)}`}
+  else if(k==='bottle'){const small=/worcester|soja|agaven|tabasco/.test(n),squeeze=/ketchup|burger|mayo/.test(n);w=small?22:squeeze?30:28;h=small?66:squeeze?78:96;const L=liq(n),neck=squeeze?0:h*.28,bh=h-neck-6,ly=h-bh*f;
+    one=`<rect x="${w*.32}" y="0" width="${w*.36}" height="7" rx="1.5" fill="${squeeze?'#fff':'#333'}"/><path d="M${w*.36} 6 ${squeeze?`L${w*.2} 8`:`L${w*.36} ${neck}`} Q${w*.1} ${neck+8} 1.5 ${neck+16} L1.5 ${h-3} Q1.5 ${h-.5} 4 ${h-.5} L${w-4} ${h-.5} Q${w-1.5} ${h-.5} ${w-1.5} ${h-3} L${w-1.5} ${neck+16} Q${w*.9} ${neck+8} ${w*.64} ${squeeze?8:neck} L${w*.64} 6Z" fill="#e8eef0" fill-opacity=".45" stroke="#9aa6ac" stroke-opacity=".6"/><rect x="2" y="${ly}" width="${w-4}" height="${Math.max(0,h-1-ly)}" rx="2" fill="${L}"/><rect x="2" y="${h*.55}" width="${w-4}" height="${h*.22}" fill="#fffaf0" opacity=".92"/><rect x="4" y="${neck+14}" width="2.5" height="${h-neck-22}" fill="#fff" opacity=".5"/>`}
+  else if(k==='tube'){w=66;h=18;one=`<path d="M10 2 L${w-4} 1 L${w-2} ${h-1} L10 ${h-2}Z" fill="${/extra|scharf/.test(n)?'#c8282a':'#2f6b2a'}"/><rect x="1" y="5" width="10" height="${h-10}" rx="2" fill="#f5f5f2"/><rect x="${w*.4}" y="5" width="16" height="8" rx="4" fill="#f3d35a" opacity=".9"/>`}
+  else if(k==='can'){w=34;h=44;one=`<rect x="1" y="4" width="${w-2}" height="${h-6}" rx="2" fill="#c7ccd0"/><rect x="1" y="9" width="${w-2}" height="${h-16}" fill="${c}"/><ellipse cx="${w/2}" cy="4" rx="${w/2-1}" ry="3" fill="#dfe3e6"/><rect x="5" y="16" width="${w-10}" height="10" fill="#fff" opacity=".85"/>${sh(w,h)}`}
+  else if(k==='jar'){w=44;h=82;const fh=(h-16)*f;one=`<rect x="3" y="14" width="${w-6}" height="${h-15}" rx="5" fill="url(#glass)" stroke="#8a949a" stroke-opacity=".55"/><rect x="4" y="${h-2-fh}" width="${w-8}" height="${fh}" rx="3" fill="${/farfalle|nudel|pasta/.test(n)?'#b07a43':/zucker|rohr/.test(n)?'#b5793a':'#d8c49a'}"/><rect x="4" y="${h-2-fh}" width="${w-8}" height="${fh}" fill="url(#grain)"/><rect x="2" y="2" width="${w-4}" height="13" rx="3" fill="url(#wood)"/><rect x="6" y="17" width="2.5" height="${h-24}" fill="#fff" opacity=".45"/>`}
+  else if(k==='sachet'){w=34;h=24;one=`<rect x="1" y="2" width="${w-2}" height="${h-3}" rx="2" fill="${n.includes('vanill')?'#f08a2a':'#e2552a'}"/><rect x="5" y="6" width="${w-10}" height="8" rx="1" fill="#fff6e0"/>`}
+  else if(k==='block'){w=40;h=20;one=`<rect x=".5" y=".5" width="${w-1}" height="${h-1}" rx="3" fill="#f7f3e8" stroke="#c9c1ad"/><rect x="0" y="${h*.35}" width="${w}" height="${h*.35}" fill="${c}" opacity=".85"/>`}
+  else if(k==='flat'){w=62;h=12;one=`<rect x=".5" y=".5" width="${w-1}" height="${h-1}" rx="5" fill="#f2e3b8" stroke="#d1bd88"/><rect x="${w*.3}" y="2" width="${w*.4}" height="${h-4}" rx="2" fill="${c}"/>`}
+  else if(k==='carton'){w=32;h=74;one=`<path d="M1 14 L${w/2} 2 L${w-1} 14 L${w-1} ${h} L1 ${h}Z" fill="#f7f7f4" stroke="#cfd3d6"/><rect x="1" y="${h*.45}" width="${w-2}" height="${h*.3}" fill="${/soja|hafer/.test(n)?'#3d8a3a':'#1e5fb4'}"/><rect x="${w*.62}" y="3" width="6" height="5" rx="1" fill="#e9a21b"/>${sh(w,h)}`}
+  else if(k==='eggs'){w=64;h=22;one=`<rect x="1" y="8" width="${w-2}" height="${h-9}" rx="3" fill="#cfc4b1"/>${[0,1,2,3,4,5].map(i=>`<ellipse cx="${7+i*10}" cy="9" rx="4.5" ry="6" fill="#f3e2c4"/>`).join('')}`}
+  else if(k==='butter'){w=46;h=18;one=`<rect x=".5" y=".5" width="${w-1}" height="${h-1}" rx="2" fill="#f4d870" stroke="#c9a93a"/><rect x="${w*.25}" y="4" width="${w*.5}" height="${h-8}" fill="#2a6ad0" opacity=".8"/>`}
+  else{ // prod
+    const C=proC(n);const r=/banane/.test(n)?0:/avocado|paprika|süßkart|suesskart|kartoffel|apfel/.test(n)?11:/tomate|zwiebel|zitrone/.test(n)?9:8;
+    if(/banane/.test(n)){w=56;h=26;one=`<path d="M4 6 Q28 34 54 8 Q30 22 4 6Z" fill="${C}" stroke="#b58c12"/><path d="M6 10 Q28 36 52 13" fill="none" stroke="#e0b21c" stroke-width="4"/>`;return wrap(it,w,h,one,1)}
+    if(/karotte|möhre/.test(n)){const m=Math.min(5,cnt(it));w=20+m*8;h=44;one=[...Array(m)].map((_,i)=>`<path d="M${8+i*8} 12 L${12+i*8} 44 L${16+i*8} 12Z" fill="${C}"/><path d="M${12+i*8} 12 l-3 -10 M${12+i*8} 12 l3 -10" stroke="#3f8a2a" stroke-width="2"/>`).join('');return wrap(it,w,h,one,1)}
+    const m=copies;const cols=Math.min(m,3),rows=Math.ceil(m/3);w=cols*r*2+4;h=rows*r*1.6+r*.6+4;
+    one=[...Array(m)].map((_,i)=>{const cx=r+2+(i%3)*r*2+(Math.floor(i/3)%2)*r*.6,cy=h-r-2-Math.floor(i/3)*r*1.5;const el=/süßkart|suesskart|avocado/.test(n)?`<ellipse cx="${cx}" cy="${cy}" rx="${r}" ry="${r*.75}" fill="${C}"/>`:`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${C}"/>`;return el+`<circle cx="${cx-r*.35}" cy="${cy-r*.35}" r="${r*.28}" fill="#fff" opacity=".3"/>${/paprika|tomate/.test(n)?`<rect x="${cx-1.5}" y="${cy-r-3}" width="3" height="5" fill="#2e6b1f"/>`:''}`}).join('');
+    return wrap(it,w,h,one,1);
+  }
+  return wrap(it,w,h,one,['sachet','block','flat'].includes(k)?-copies:copies);
+}
+function wrap(it,w,h,one,copies){
+  let W=w,H=h,body='';
+  if(copies<-1){const m=-copies;H=h+(m-1)*(h*.8);for(let i=0;i<m;i++)body=`<g transform="translate(${i%2*3},${H-h-i*h*.8})">${one}</g>`+body;body=body}
+  else if(copies>1){const off=Math.round(w*.5);W=w+(copies-1)*off;for(let i=copies-1;i>=0;i--)body+=`<g transform="translate(${i*off},0)">${one}${i?`<rect width="${w}" height="${h}" fill="#000" opacity="${.06*i}"/>`:''}</g>`}
+  else body=one;
+  const empty=!isF(it)&&(+it.amt||0)<=0||isF(it)&&(it.level??4)===0;
+  return{w:W,h:H,svg:`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"${empty?' class="gone"':''}>${body}</svg>`};
+}
+function spotOf(it){
+  const S=SPOTS[it.loc];if(S&&it.spot&&S[it.spot])return it.spot;
+  const k=kindOf(it),n=it.name.toLowerCase();
+  if(it.loc==='Kühlschrank'){
+    if(['bottle','tube','carton','eggs','butter'].includes(k)||it.cat==='Getränke')return 'tuer';
+    if(it.cat==='Obst & Gemüse')return 'gemuese';
+    if(it.cat==='Fleisch & Fisch')return 'unten';
+    if(it.cat==='Milchprodukte & Eier'||k==='jar'||k==='can')return 'oben';
+    return 'mitte';
+  }
+  if(it.cat==='Getränke')return 'getraenke';
+  if(k==='bottle'||it.cat==='Öle, Essig & Saucen')return 'fluessig';
+  return {'Backzutaten':'backen','Nudeln, Reis & Getreide':'nudeln','Konserven & Gläser':'konserven','Brot & Backwaren':'suess','Süßes & Snacks':'suess','Obst & Gemüse':'obst'}[it.cat]||'sonst';
+}
+const CORD=CATS;
+const KORD=['sack','jar','carton','box','long','block','can','bottle','eggs','butter','sachet','flat','tube','prod'];
+function arrange(list){ // ordentlich: gleiche Form zusammen, jeweils groß → klein, dann nach Name
+  const out=list.map(it=>({it,s:shape(it),k:kindOf(it)}));
+  out.sort((a,b)=>KORD.indexOf(a.k)-KORD.indexOf(b.k)||b.s.h-a.s.h||a.it.name.localeCompare(b.it.name,'de'));
+  if(list.some(i=>typeof i.pos==='number')){const di=new Map(out.map((x,i)=>[x.it.id,i]));const key=x=>typeof x.it.pos==='number'?x.it.pos:1000+di.get(x.it.id);out.sort((a,b)=>key(a)-key(b))}
+  return out;
+}
+const capName=n=>short(n).replace(/,.*$/,'').replace(/\s+Type\s+\d+/i,'').trim();
+function ob(x,cls){const it=x.it,s=x.s;return`<button class="ob${low(it)?' low':''}${wrongPlace(it)?' wr':''}${(match(it)&&(!onlyLow||low(it)))?'':' dim'}${cls||''}" data-id="${esc(it.id)}" data-act="item" aria-label="${esc(it.name)}, ${esc(val(it))}" title="${esc(it.name)} · ${esc(val(it))}"><span class="gl" style="--w:${s.w}">${s.svg}</span><span class="cap" style="--w:${Math.max(s.w,64)}">${esc(capName(it.name))}</span></button>`}
+function boards(list,max){ // lange Fächer auf mehrere Bretter verteilen
+  const arr=arrange(list),rows=[[]];let wsum=0;
+  for(const x of arr){const ww=Math.max(x.s.w,64)+12;if(wsum+ww>max&&rows[rows.length-1].length){rows.push([]);wsum=0}rows[rows.length-1].push(x);wsum+=ww}
+  return rows;
+}
+function vRegal(){
+  const pan=items.filter(i=>i.loc==='Vorratsschrank'&&!isSpice(i));
+  const other=items.filter(i=>!['Vorratsschrank','Kühlschrank','Tiefkühler'].includes(i.loc)&&!(isSpice(i)&&i.loc==='Gewürzregal'));
+  const wide=innerWidth>700,PW=wide?Math.min(innerWidth,900)-90:Math.max(innerWidth-70,240);
+  let h=`<section class="cab" aria-label="Vorratsschrank"><div class="cabt">Vorratsschrank</div>`;
+  for(const k in PGRP){const l=pan.filter(i=>spotOf(i)===k);if(!l.length){h+=`<div class="shl emp"><span>${esc(PGRP[k])}</span></div><div class="sh emp" data-zone="Vorratsschrank|${k}"><span class="nix">hierher ziehen</span></div>`;continue}h+=`<div class="shl"><span>${esc(PGRP[k])}</span></div>`+boards(l,PW).map(r=>`<div class="sh" data-zone="Vorratsschrank|${k}">${r.map(x=>ob(x)).join('')}</div>`).join('')}
+  if(!pan.length)h+=`<div class="sh"><span class="nix">leer</span></div>`;
+  h+=`</section>`;
+  if(other.length)h+=`<div class="grp"><span>Weitere Orte</span><span>${other.length}</span></div><ul class="list">${other.filter(match).sort(byName).map(row).join('')}</ul>`;
+  return h+`<p class="racknote">Kühlschrank und Tiefkühler findest du im eigenen Tab. Antippen für Menge und Haltbarkeit, gedrückt halten und ziehen zum Verschieben. Blasse Umrisse sind aufgebraucht.</p>`;
+}
+function vKuehl(){
+  const fr=items.filter(i=>i.loc==='Kühlschrank'),tk=items.filter(i=>i.loc==='Tiefkühler'),wide=innerWidth>700;let h='';
+  h+=`<div class="bar"><input class="search" id="q" type="search" placeholder="Im Kühlschrank suchen …" value="${esc(q)}" aria-label="Kühlschrank durchsuchen"><button class="chip" id="onlyLow" aria-pressed="${onlyLow}">nur knapp</button>${sampleFn?'<button class="mini" data-bon>Kassenbon</button>':''}<button class="mini" data-tidy="fridge">Aufräumen</button></div>`+wrongBanner(i=>i.loc==='Kühlschrank'||i.loc==='Tiefkühler');
+  // Kühlschrank
+  const FW=wide?Math.min(innerWidth,900)*.62-70:innerWidth*.6-40;
+  const fl=k=>fr.filter(i=>spotOf(i)===k);
+  const inner=['oben','mitte','unten'].map(k=>{const l=fl(k);return`<div class="fs" data-zone="Kühlschrank|${k}">${l.length?arrange(l).map(x=>ob(x)).join(''):'<span class="nix">leer</span>'}</div>`}).join('');
+  const veg=fl('gemuese'),door=arrange(fl('tuer'));
+  const dRows=[[],[],[]];door.forEach((x,i)=>{const k=x.it.cat==='Milchprodukte & Eier'&&/eggs|butter/.test(kindOf(x.it))?0:x.s.h>60?2:1;dRows[k].push(x)});
+  h+=`<section class="fridge" aria-label="Kühlschrank"><div class="fbody"><div class="cabt light">Kühlschrank</div>${inner}<div class="crisp"><div class="cl">Gemüsefach</div><div class="cin" data-zone="Kühlschrank|gemuese">${veg.length?arrange(veg).map(x=>ob(x)).join(''):'<span class="nix">leer</span>'}</div></div></div>
+<div class="fdoor"><div class="cabt light">Tür</div>${dRows.map(r=>`<div class="dr" data-zone="Kühlschrank|tuer">${r.map(x=>ob(x)).join('')}</div>`).join('')}</div></section>`;
+  h+=`<section class="frz" aria-label="Tiefkühler"><div class="cabt light">Tiefkühler</div><div class="fzd" data-zone="Tiefkühler|">${tk.length?arrange(tk).map(x=>ob(x)).join(''):'<span class="nix">leer</span>'}</div></section>`;
+  return h+`<p class="racknote">Antippen für Menge und Haltbarkeit, gedrückt halten und ziehen zum Umräumen – auch zwischen Tür, Fächern und Tiefkühler. Was im Kühlschrank liegt, aber eigentlich nicht hineingehört (oder umgekehrt), wird mit einem Ausrufezeichen markiert.</p>`;
+}
+
+let rzT;addEventListener('resize',()=>{clearTimeout(rzT);rzT=setTimeout(()=>{if(view==='kuehl'||view==='vorrat'&&vmode==='regal')render()},250)});
+/* ---------- Verschieben ---------- */
+const visualZone=z=>/^(Vorratsschrank|Kühlschrank|Gewürzregal)\|.+|^Tiefkühler\|/.test(z);
+function curZone(it){if(isSpice(it))return 'Gewürzregal|'+rackOf(it);return it.loc+'|'+(SPOTS[it.loc]?spotOf(it):'')}
+function zonesFor(it){
+  if(isSpice(it))return Object.entries(RN).map(([k,v])=>['Gewürzregal|'+k,'Gewürzregal – '+v]);
+  const z=[];for(const L of LOCS){if(L==='Gewürzregal'&&it.loc!=='Gewürzregal')continue;if(SPOTS[L])for(const[k,v]of Object.entries(SPOTS[L]))z.push([L+'|'+k,L+' – '+v]);else z.push([L+'|',L])}
+  return z;
+}
+function rowFor(z){const[L,S]=z.split('|');
+  if(L==='Gewürzregal'&&S&&RN[S])return rowItems(S);
+  const l=items.filter(i=>i.loc===L&&!isSpice(i)&&(!SPOTS[L]||spotOf(i)===S));return arrange(l).map(x=>x.it)}
+function dropTo(id,z,beforeId,after){
+  const it=items.find(x=>x.id===id);if(!it||!z)return;const[L,S]=z.split('|');
+  const row=rowFor(z).filter(x=>x.id!==id);let idx=beforeId?row.findIndex(x=>x.id===beforeId):-1;if(idx<0)idx=row.length;else if(after)idx++;
+  const m={...it,loc:L,upd:Date.now()};
+  if(isSpice(it)&&L==='Gewürzregal'){if(S)m.rack=S}else{delete m.rack;if(SPOTS[L]&&S)m.spot=S;else delete m.spot}
+  if(it.loc!==L)delete m.okLoc;
+  row.splice(idx,0,m);row.forEach((x,n)=>{if(x.id===id)store.put({...m,pos:n});else if(x.pos!==n)store.put({...x,pos:n})});
+  if(it.loc!==L||(it.spot||'')!==(m.spot||''))remember(m);
+}
+function moveIn(id,dir){const it=items.find(x=>x.id===id);if(!it)return;const z=curZone(it),row=rowFor(z),i=row.findIndex(x=>x.id===id),k=i+dir;if(i<0||k<0||k>=row.length)return;
+  [row[i],row[k]]=[row[k],row[i]];row.forEach((x,n)=>{if(x.pos!==n)store.put({...x,pos:n})})}
+let lp=null,justDragged=0,ghost=null,hz=null,hi=null;
+const DSEL='.ob[data-id],.j[data-id]';
+function clearHL(){if(hz)hz.classList.remove('dz');if(hi)hi.classList.remove('ins-l','ins-r');hz=hi=null}
+function startDrag(st,x,y){st.on=true;clearTimeout(st.timer);document.body.classList.add('dragmode');st.el.classList.add('dragging');
+  ghost=document.createElement('div');ghost.className='ghost';const sv=st.el.querySelector('svg');if(sv)ghost.append(sv.cloneNode(true));document.body.append(ghost);
+  try{navigator.vibrate&&navigator.vibrate(12)}catch(_){}moveDrag(x,y)}
+function target(x,y){const t=document.elementFromPoint(x,y);if(!t)return{};const zone=t.closest('[data-zone]');let item=t.closest(DSEL);if(item&&(!zone||!zone.contains(item)||item===lp.el))item=null;
+  let after=false;if(item){const r=item.getBoundingClientRect();after=x>r.left+r.width/2}return{zone,item,after}}
+function moveDrag(x,y){if(ghost){ghost.style.transform=`translate(${x-30}px,${y-50}px)`}
+  if(y<70)scrollBy(0,-14);else if(y>innerHeight-70)scrollBy(0,14);
+  const{zone,item,after}=target(x,y);clearHL();if(zone){hz=zone;zone.classList.add('dz')}if(item){hi=item;item.classList.add(after?'ins-r':'ins-l')}}
+function endDrag(x,y,drop){const st=lp;if(!st)return;clearTimeout(st.timer);if(!st.on){lp=null;return}
+  let tg={};if(drop)tg=target(x,y);lp=null;clearHL();ghost&&ghost.remove();ghost=null;document.body.classList.remove('dragmode');st.el.classList.remove('dragging');justDragged=Date.now();
+  if(tg.zone)dropTo(st.id,tg.zone.dataset.zone,tg.item?tg.item.dataset.id:null,tg.after)}
+document.addEventListener('pointerdown',e=>{const el=e.target.closest(DSEL);if(!el||!$('#main').contains(el)||e.button>0)return;
+  const st={el,id:el.dataset.id,x:e.clientX,y:e.clientY,pid:e.pointerId,touch:e.pointerType!=='mouse',on:false};lp=st;
+  if(st.touch)st.timer=setTimeout(()=>{if(lp===st)startDrag(st,st.cx??st.x,st.cy??st.y)},380)});
+document.addEventListener('pointermove',e=>{if(!lp||e.pointerId!==lp.pid)return;lp.cx=e.clientX;lp.cy=e.clientY;const d=Math.hypot(e.clientX-lp.x,e.clientY-lp.y);
+  if(!lp.on){if(lp.touch){if(d>10){clearTimeout(lp.timer);lp=null}return}if(d<6)return;startDrag(lp,e.clientX,e.clientY);return}
+  e.preventDefault();moveDrag(e.clientX,e.clientY)});
+document.addEventListener('pointerup',e=>{if(lp&&e.pointerId===lp.pid)endDrag(e.clientX,e.clientY,true)});
+document.addEventListener('pointercancel',e=>{if(lp&&e.pointerId===lp.pid)endDrag(0,0,false)});
+document.addEventListener('touchmove',e=>{if(lp&&lp.on)e.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',e=>{if(e.target.closest(DSEL))e.preventDefault()});
+/* ---------- Kassenbon ---------- */
+let sampleFn=null,bFiles=[],bRows=[],bBase='',bAbort=null;
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const addDays=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
+(async()=>{try{if(!window.claude||!window.claude.use)return;const s=await window.claude.use('sample');if(!s)return;const lim=await s.limits().catch(()=>null);if(!lim||!lim.images)return;sampleFn=s;$('#fabBon').hidden=false;render()}catch(e){}})();
+function bStep(n){for(const k of[1,2,3])$('#b'+k).hidden=k!==n}
+function openBon(){bFiles=[];$('#bFile').value='';$('#bThumbs').innerHTML='';$('#bGo').disabled=true;$('#bDate').value=ymd(today());bStep(1);$('#bdlg').showModal()}
+$('#fabBon').onclick=openBon;
+$('#bFile').addEventListener('change',e=>{bFiles=[...e.target.files].filter(f=>f.type.startsWith('image/'));$('#bThumbs').innerHTML='';
+  for(const f of bFiles){const i=document.createElement('img');i.alt='';i.src=URL.createObjectURL(f);$('#bThumbs').append(i)}
+  $('#bGo').disabled=!bFiles.length});
+$('#bdlg').addEventListener('click',e=>{if(e.target.closest('[data-bx]'))$('#bdlg').close()});
+$('#bdlg').addEventListener('close',()=>{if(bAbort)bAbort.abort();bAbort=null});
+async function prep(f){if(f.size<3.5e6)return f;try{const b=await createImageBitmap(f);const sc=Math.min(1,2600/Math.max(b.width,b.height));const c=document.createElement('canvas');c.width=Math.round(b.width*sc);c.height=Math.round(b.height*sc);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(x=>r(x||f),'image/jpeg',.85))}catch(e){return f}}
+function bonPrompt(){
+  const names=[...new Set(items.map(i=>i.name))];
+  return `Du liest einen deutschen Kassenbon (ein oder mehrere Bilder, z. B. App-Screenshot oder Foto) für eine private Vorrats-App. Heute ist der ${ymd(today())}.
+Aufgabe:
+1. Falls ein Kaufdatum auf dem Bon steht, gib es als "datum" (YYYY-MM-DD) zurück, sonst null.
+2. Erfasse nur Lebensmittel, Getränke und Gewürze. Ignoriere Pfand, Leergut, Tüten, Rabatte, Summen, Zahlungs- und Steuerzeilen sowie Non-Food.
+3. Fasse identische Zeilen zusammen (3x dieselbe Zeile ergibt menge 3).
+4. Gib jedem Artikel einen kurzen, gut lesbaren deutschen Namen ohne Händler-Eigenmarke und ohne Abkürzungen ("G&G RISPENTOMATEN" -> "Rispentomaten", "BIO TAI.TOFU NATUR" -> "Tofu natur", "HERZ.KICHERERBSEN" -> "Kichererbsen"). Eine echte Herstellermarke darf in "bon" stehen bleiben, nicht im Namen.
+5. einheit genau eine von: ${UNITS.join(', ')}. Lose Ware ohne Mengenangabe: menge 1 und passende Einheit (Stück, Beutel, Bund). Verpackte Ware: Pck., Dose, Glas, Flasche usw.
+6. kategorie genau eine von: ${CATS.join(' | ')}.
+7. lagerort genau einer von: ${LOCS.join(', ')} – wie man es zu Hause typisch lagert (gekühlte Ware -> Kühlschrank, Tiefkühlware -> Tiefkühler, Obst, Gemüse wie Zwiebeln/Kartoffeln und Trockenware -> Vorratsschrank).
+8. haltbarTage: realistische Haltbarkeit ab Kaufdatum bei dieser Lagerung in ganzen Tagen; bei verpackter Ware das typische Mindesthaltbarkeitsdatum ab Kauf (ungeöffnet). Frisches Obst und Gemüse eher knapp schätzen.
+9. Bereits im Vorrat: ${JSON.stringify(names)}. Ist ein Artikel dasselbe Produkt wie einer davon, setze "vorhanden" auf genau diesen Namen, sonst null.
+Antworte ausschließlich mit JSON in dieser Form:
+{"datum":null,"artikel":[{"name":"Rispentomaten","bon":"G&G RISPENTOMATEN","menge":1,"einheit":"Stück","kategorie":"Obst & Gemüse","lagerort":"Vorratsschrank","haltbarTage":7,"vorhanden":null}]}`;
+}
+async function askJson(p,o){if(typeof sampleFn.json==='function')return await sampleFn.json(p,o);const r=await sampleFn(p,o);const t=r.text||'';return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}
+$('#bGo').onclick=async()=>{
+  if(!sampleFn||!bFiles.length)return;bStep(2);$('#bStat').textContent='Claude liest den Bon …';
+  bAbort=new AbortController();
+  try{
+    const imgs=await Promise.all(bFiles.map(prep));
+    const r=await askJson(bonPrompt(),{images:imgs,signal:bAbort.signal,modelTier:'default',onText:({text})=>{const n=((text||'').match(/"name"/g)||[]).length;if(n)$('#bStat').textContent=`Claude liest den Bon … ${n} Artikel erkannt`}});
+    bAbort=null;
+    const ok=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&days(s)<=0&&days(s)>-120;
+    bBase=ok(r&&r.datum)?r.datum:($('#bDate').value||ymd(today()));
+    bRows=(Array.isArray(r&&r.artikel)?r.artikel:[]).filter(a=>a&&a.name).map(a=>{
+      const t=Math.max(1,Math.min(3650,Math.round(+a.haltbarTage||14)));
+      const ex=a.vorhanden?items.find(i=>i.name.toLowerCase()===String(a.vorhanden).toLowerCase()):items.find(i=>i.name.toLowerCase()===String(a.name).toLowerCase());
+      return{on:true,name:String(a.name).slice(0,60),bon:String(a.bon||'').slice(0,60),amt:Math.max(0.01,+a.menge||1),unit:UNITS.includes(a.einheit)?a.einheit:'Stück',cat:CATS.includes(a.kategorie)?a.kategorie:'Sonstiges',loc:LOCS.includes(a.lagerort)?a.lagerort:'Vorratsschrank',tage:t,mhd:addDays(bBase,t),ex:ex?ex.id:null,usual:false};
+    });
+    for(const r of bRows){const p=placeOf(r.name);if(p&&LOCS.includes(p.loc)){r.loc=p.loc;r.usual=true;if(p.spot)r.spot=p.spot}}
+    if(!bRows.length){bStep(1);toast('Auf dem Bild wurden keine Lebensmittel erkannt');return}
+    renderBon();bStep(3);
+  }catch(e){
+    bAbort=null;if(!$('#bdlg').open)return;bStep(1);
+    toast(e&&e.code==='rate_limited'?'Gerade zu viele Anfragen – bitte gleich noch einmal versuchen':e&&e.code==='not_granted'?'Der Zugriff auf Claude wurde nicht erlaubt':'Der Bon konnte nicht gelesen werden – bitte erneut versuchen');
+  }
+};
+const opt=(arr,v)=>arr.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('');
+const tageTxt=t=>t<14?`ca. ${t} Tag${t===1?'':'e'}`:t<60?`ca. ${Math.round(t/7)} Wochen`:t<730?`ca. ${Math.round(t/30)} Monate`:`ca. ${Math.round(t/365)} Jahre`;
+function renderBon(){
+  $('#bInfo').textContent=`${bRows.length} Artikel erkannt · Einkauf am ${dd(bBase)}. Haltbarkeit ist geschätzt – bei Bedarf anpassen. Bereits vorhandene Artikel werden aufgestockt.`;
+  $('#bList').innerHTML=bRows.map((r,i)=>{const ex=r.ex&&items.find(x=>x.id===r.ex);
+    return`<li data-i="${i}" class="${r.on?'':'off'}"><input type="checkbox" data-k="on" ${r.on?'checked':''} aria-label="${esc(r.name)} übernehmen"><div class="rb">
+<input class="rn" data-k="name" value="${esc(r.name)}" aria-label="Name">
+<div class="rr"><input type="number" data-k="amt" min="0" step="any" value="${esc(r.amt)}" aria-label="Menge"><select data-k="unit" aria-label="Einheit">${opt(UNITS,r.unit)}</select><select data-k="loc" aria-label="Lagerort">${opt(LOCS,r.loc)}</select><input type="date" data-k="mhd" value="${esc(r.mhd)}" aria-label="Haltbar bis"></div>
+<small>${esc(r.bon)} · ${esc(tageTxt(r.tage))} haltbar${r.usual?' · gewohnter Platz':''}${ex?` · <b>wird zu „${esc(ex.name)}“ addiert</b>`:''}</small></div></li>`}).join('');
+  $('#bAdd').textContent=`${bRows.filter(r=>r.on).length} Artikel übernehmen`;
+}
+$('#bList').addEventListener('input',e=>{const li=e.target.closest('[data-i]'),k=e.target.dataset.k;if(!li||!k)return;const r=bRows[+li.dataset.i];
+  if(k==='on'){r.on=e.target.checked;li.classList.toggle('off',!r.on);$('#bAdd').textContent=`${bRows.filter(x=>x.on).length} Artikel übernehmen`}
+  else if(k==='amt')r.amt=Math.max(0,+e.target.value||0);else r[k]=e.target.value});
+$('#bList').addEventListener('change',e=>{if(e.target.dataset.k)e.target.dispatchEvent(new Event('input',{bubbles:true}))});
+$('#bAdd').onclick=()=>{
+  const now=Date.now(),added=[];
+  for(const r of bRows.filter(x=>x.on&&x.name.trim())){
+    const ex=r.ex&&items.find(x=>x.id===r.ex);
+    if(ex&&(isF(ex)||ex.unit===r.unit)){
+      const n={...ex,upd:now};const had=isF(ex)?(ex.level??4)>0:(+ex.amt||0)>0;
+      if(isF(n))n.level=4;else n.amt=Math.round(((+n.amt||0)+r.amt)*100)/100;
+      n.mhd=had&&ex.mhd&&r.mhd&&ex.mhd<r.mhd?ex.mhd:(r.mhd||ex.mhd||'');
+      store.put(n);
+    }else{const n={id:uid(),name:r.name.trim(),cat:r.cat,loc:r.loc,mode:'menge',amt:r.amt,unit:r.unit,min:0,level:4,minLv:1,mhd:r.mhd||'',note:'vom Kassenbon '+dd(bBase),created:now};if(r.spot&&SPOTS[r.loc]&&SPOTS[r.loc][r.spot])n.spot=r.spot;store.put(n);remember(n)}
+    added.push(r.name.trim().toLowerCase());
+  }
+  for(const s of shop.filter(x=>!x.done)){const sn=s.name.toLowerCase();if(added.some(a=>a.includes(sn)||sn.includes(a)))store.putS({...s,done:true})}
+  $('#bdlg').close();toast(`${added.length} Artikel vom Kassenbon übernommen`);
+};
+
+connect();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
